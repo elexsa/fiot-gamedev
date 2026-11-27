@@ -8,6 +8,7 @@
             <div class="flex items-center gap-3 relative z-50 select-none">
                 <a href="{{ route('home') }}" class="flex items-center gap-2 group">
                     <div class="text-2xl font-bold tracking-tighter text-white">FICE</div>
+                    <!-- <img src="{{ asset('images/logo.svg') }}" alt="FICE Logo" class="h-10 w-auto"> -->
                 </a>
                 <div class="hidden sm:block text-[9px] md:text-[10px] uppercase tracking-widest text-fiot-gray leading-tight border-l border-fiot-dark pl-3">
                     Кафедра ігрових та інтелектуальних систем

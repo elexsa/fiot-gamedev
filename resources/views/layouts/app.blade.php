@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>@yield('title', 'Кафедра ігрових та інтелектуальних систем | ФІОТ КПІ')</title>
 
+    <!-- SVG Favicon -->
+    <!-- <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}"> -->
+
     <meta name="description" content="@yield('meta_description', 'Кафедра ігрових та інтелектуальних систем ФІОТ КПІ ім. Ігоря Сікорського. Освітня програма «Розробка комп’ютерних ігор»: ігрові рушії, комп’ютерна графіка, ШІ та системна інженерія.')">
     <meta name="robots" content="index, follow">
 
