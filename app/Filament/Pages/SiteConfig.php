@@ -28,6 +28,8 @@ class SiteConfig extends Page implements HasForms
 
     public ?array $admissionCalculator = [];
 
+    public bool $winterThemeEnabled = false;
+
     public function mount(): void
     {
         $this->contacts = [
@@ -61,6 +63,9 @@ class SiteConfig extends Page implements HasForms
             'thresholds' => ['min' => 130, 'budget' => 165],
             'note' => 'Сума балів з урахуванням коефіцієнтів, поділена на суму коефіцієнтів.',
         ]);
+
+        $this->winterThemeEnabled = (bool) SiteSetting::get('winter_theme.enabled', false);
+
     }
 
     public function saveContacts(): void
@@ -159,4 +164,21 @@ class SiteConfig extends Page implements HasForms
 
         Notification::make()->title('Калькулятор збережено')->success()->send();
     }
+
+    public function saveWinterTheme(): void
+    {
+        SiteSetting::set(
+            'winter_theme.enabled',
+            $this->winterThemeEnabled ? '1' : '0',
+            'boolean',
+            'theme',
+            'Зимова тема'
+        );
+
+        Notification::make()
+            ->title('Налаштування зимової теми збережено')
+            ->success()
+            ->send();
+    }
+
 }

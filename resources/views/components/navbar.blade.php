@@ -1,3 +1,10 @@
+@php
+    $winter = filter_var(
+        \App\Models\SiteSetting::get('winter_theme.enabled', false),
+        FILTER_VALIDATE_BOOLEAN
+    );
+@endphp
+
 <div x-data="{ open: false }" 
      x-init="$watch('open', value => document.body.classList.toggle('overflow-hidden', value))"
      @keydown.escape.window="open = false">
@@ -6,7 +13,7 @@
         <div class="container mx-auto px-4 md:px-6 py-4 flex justify-between items-center">
             
             <div class="flex items-center gap-3 relative z-50 select-none">
-                <a href="{{ route('home') }}" class="flex items-center gap-2 group">
+                <a href="{{ route('home') }}" class="flex items-center gap-2 group {{ $winter ? 'snow-cap' : '' }}">
                     <div class="text-2xl font-bold tracking-tighter text-white">FICE</div>
                     <!-- <img src="{{ asset('images/logo.svg') }}" alt="FICE Logo" class="h-10 w-auto"> -->
                 </a>
@@ -16,10 +23,10 @@
             </div>
             
             <nav class="hidden lg:flex items-center gap-5 xl:gap-7">
-                <a href="{{ route('home') }}" class="text-[11px] uppercase tracking-widest font-bold {{ request()->routeIs('home') ? 'text-fiot-accent' : 'hover:text-white transition' }}">Головна</a>
+                <a href="{{ route('home') }}" class="text-[11px] uppercase tracking-widest font-bold {{ $winter ? 'snow-cap' : '' }} {{ request()->routeIs('home') ? 'text-fiot-accent' : 'hover:text-white transition' }}">Головна</a>
 
                 <div class="relative group">
-                    <button class="text-[11px] uppercase tracking-widest font-bold {{ request()->routeIs('admission', 'about', 'programs') ? 'text-fiot-accent' : 'group-hover:text-white transition' }} flex items-center gap-1 cursor-pointer">Вступникам
+                    <button class="text-[11px] uppercase tracking-widest font-bold {{ $winter ? 'snow-cap' : '' }} {{ request()->routeIs('admission', 'about', 'programs') ? 'text-fiot-accent' : 'group-hover:text-white transition' }} flex items-center gap-1 cursor-pointer">Вступникам
                         <svg class="w-3 h-3 transition-transform group-hover:rotate-180" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                     </button>
                     <div class="absolute left-0 top-full pt-3 hidden group-hover:block">
@@ -32,7 +39,7 @@
                 </div>
 
                 <div class="relative group">
-                    <button class="text-[11px] uppercase tracking-widest font-bold {{ request()->routeIs('syllabuses*') ? 'text-fiot-accent' : 'group-hover:text-white transition' }} flex items-center gap-1 cursor-pointer">Студентам
+                    <button class="text-[11px] uppercase tracking-widest font-bold {{ $winter ? 'snow-cap' : '' }} {{ request()->routeIs('syllabuses*') ? 'text-fiot-accent' : 'group-hover:text-white transition' }} flex items-center gap-1 cursor-pointer">Студентам
                         <svg class="w-3 h-3 transition-transform group-hover:rotate-180" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                     </button>
                     <div class="absolute left-0 top-full pt-3 hidden group-hover:block">
@@ -42,8 +49,8 @@
                         </div>
                     </div>
                 </div>
-                <a href="{{ route('news') }}" class="text-[11px] uppercase tracking-widest font-bold {{ request()->routeIs('news*') ? 'text-fiot-accent' : 'hover:text-white transition' }}">Новини</a>
-                <a href="{{ route('partners') }}" class="text-[11px] uppercase tracking-widest font-bold {{ request()->routeIs('partners') ? 'text-fiot-accent' : 'hover:text-white transition' }}">Партнери</a>
+                <a href="{{ route('news') }}" class="text-[11px] uppercase tracking-widest font-bold {{ $winter ? 'snow-cap' : '' }} {{ request()->routeIs('news*') ? 'text-fiot-accent' : 'hover:text-white transition' }}">Новини</a>
+                <a href="{{ route('partners') }}" class="text-[11px] uppercase tracking-widest font-bold {{ $winter ? 'snow-cap' : '' }} {{ request()->routeIs('partners') ? 'text-fiot-accent' : 'hover:text-white transition' }}">Партнери</a>
             </nav>
 
             <button @click="open = !open" 

@@ -1,10 +1,17 @@
+@php
+    $winter = filter_var(
+        \App\Models\SiteSetting::get('winter_theme.enabled', false),
+        FILTER_VALIDATE_BOOLEAN
+    );
+@endphp
+
 <footer class="border-t border-fiot-dark py-10 mt-auto relative z-10 bg-fiot-black/80 backdrop-blur-md">
     <div class="container mx-auto px-6">
 
         <div class="flex flex-col md:flex-row justify-between gap-8 mb-8 pb-8 border-b border-fiot-dark/60">
 
             <div class="text-center md:text-left">
-                <div class="text-xl font-bold tracking-tighter text-white mb-1">FICE<span class="text-fiot-accent"></span></div>
+                <div class="text-xl font-bold tracking-tighter text-white mb-1 {{ $winter ? 'snow-cap inline-block' : '' }}">FICE<span class="text-fiot-accent"></span></div>
                 <!-- <div class="mb-2">
                     <img src="{{ asset('images/logo.svg') }}" alt="FICE Logo" class="h-10 w-auto mx-auto md:mx-0">
                 </div> -->
@@ -16,16 +23,16 @@
 
             <div class="flex flex-col items-center md:items-start gap-1.5 text-sm">
                 @php $phone = \App\Models\SiteSetting::get('contacts.phone', ''); @endphp
-                <a href="tel:{{ preg_replace('/[^0-9+]/', '', $phone) }}" class="text-fiot-gray hover:text-white transition text-sm">
+                <a href="tel:{{ preg_replace('/[^0-9+]/', '', $phone) }}" class="text-fiot-gray hover:text-white transition text-sm {{ $winter ? 'snow-cap' : '' }}">
                     {{ $phone }}
                 </a>
-                <a href="mailto:{{ \App\Models\SiteSetting::get('contacts.email', '') }}" class="text-fiot-gray hover:text-white transition text-sm">
+                <a href="mailto:{{ \App\Models\SiteSetting::get('contacts.email', '') }}" class="text-fiot-gray hover:text-white transition text-sm {{ $winter ? 'snow-cap' : '' }}">
                     {{ \App\Models\SiteSetting::get('contacts.email', '') }}
                 </a>
                 <div class="flex gap-4 mt-2">
-                    <a href="{{ \App\Models\SiteSetting::get('contacts.social.telegram', '#') }}" class="text-sm text-fiot-gray hover:text-white transition">Telegram</a>
-                    <a href="{{ \App\Models\SiteSetting::get('contacts.social.discord', '#') }}" class="text-sm text-fiot-gray hover:text-white transition">Discord</a>
-                    <a href="{{ \App\Models\SiteSetting::get('contacts.social.facebook', '#') }}" class="text-sm text-fiot-gray hover:text-white transition">Facebook</a>
+                    <a href="{{ \App\Models\SiteSetting::get('contacts.social.telegram', '#') }}" class="text-sm text-fiot-gray hover:text-white transition {{ $winter ? 'snow-cap' : '' }}">Telegram</a>
+                    <a href="{{ \App\Models\SiteSetting::get('contacts.social.discord', '#') }}" class="text-sm text-fiot-gray hover:text-white transition {{ $winter ? 'snow-cap' : '' }}">Discord</a>
+                    <a href="{{ \App\Models\SiteSetting::get('contacts.social.facebook', '#') }}" class="text-sm text-fiot-gray hover:text-white transition {{ $winter ? 'snow-cap' : '' }}">Facebook</a>
                 </div>
             </div>
 
@@ -33,7 +40,7 @@
 
         <div class="flex flex-col md:flex-row justify-between items-center gap-4">
 
-            <div class="text-fiot-gray text-sm">
+            <div class="text-fiot-gray text-sm {{ $winter ? 'snow-cap' : '' }}">
                 &copy; {{ date('Y') }} Кафедра ігрових та інтелектуальних систем, ФІОТ
             </div>
 
@@ -71,8 +78,6 @@
             </div>
 
         </div>
-
-    </div>
 
     </div>
 </footer>

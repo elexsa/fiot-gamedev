@@ -166,3 +166,66 @@ img {
     backface-visibility: hidden;
     -webkit-font-smoothing: antialiased;
 }
+
+/* === Sculpted Winter Snow Caps === */
+.snow-cap {
+    position: relative;
+}
+
+.snow-cap::after {
+    content: "";
+    position: absolute;
+    left: -4%;
+    right: -4%;
+    top: -8px;
+    height: 16px;
+    pointer-events: auto;
+    cursor: pointer;
+    z-index: 2;
+
+    background:
+        radial-gradient(120% 90% at 50% 0%, #ffffff 0%, #f8f9fa 58%, rgba(158, 157, 159, 0.35) 100%);
+    filter:
+        drop-shadow(0 2px 6px rgba(77, 17, 204, 0.35))
+        drop-shadow(0 0 8px rgba(18, 230, 49, 0.14));
+
+    /* Фігурний силует кучугур і коротких бурульок */
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 32' preserveAspectRatio='none'%3E%3Cpath d='M0,6 Q18,0 38,7 T78,6 T122,4 T168,8 T210,5 L240,7 L240,15 Q224,14 216,24 Q210,29 204,16 L186,15 Q178,31 170,16 L142,15 Q134,27 126,15 L94,15 Q86,32 78,16 L46,15 Q38,26 30,15 L0,14 Z' fill='%23000'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 32' preserveAspectRatio='none'%3E%3Cpath d='M0,6 Q18,0 38,7 T78,6 T122,4 T168,8 T210,5 L240,7 L240,15 Q224,14 216,24 Q210,29 204,16 L186,15 Q178,31 170,16 L142,15 Q134,27 126,15 L94,15 Q86,32 78,16 L46,15 Q38,26 30,15 L0,14 Z' fill='%23000'/%3E%3C/svg%3E");
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+
+    transform-origin: 50% 0%;
+    transition:
+        opacity 0.35s ease,
+        transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.snow-cap.is-shaking::after {
+    animation: snow-cap-shake 0.45s ease-in-out forwards;
+}
+
+.snow-cap.is-melted::after {
+    opacity: 0;
+    transform: translateY(8px) scale(0.82, 0.3);
+    pointer-events: none;
+}
+
+@keyframes snow-cap-shake {
+    0%   { transform: translateX(0) rotate(0deg); }
+    20%  { transform: translateX(-3px) rotate(-5deg); }
+    45%  { transform: translateX(3.5px) rotate(5deg); }
+    70%  { transform: translateX(-2px) rotate(-3deg); }
+    100% { transform: translateX(6px) translateY(10px) rotate(12deg); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .snow-cap::after,
+    .snow-cap.is-shaking::after,
+    .snow-cap.is-melted::after {
+        animation: none !important;
+        transition: opacity 0.2s ease !important;
+    }
+}
