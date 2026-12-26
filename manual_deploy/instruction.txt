@@ -1,0 +1,87 @@
+1. Створити локальну гілку для деплоя
+git checkout -b deploy
+
+
+
+2. Підготовка проєкту.
+
+Крок 1. Підготовка проєкту локально (Збірка)
+Встановіть залежності PHP (тільки production):
+composer install --prefer-dist --no-dev --no-progress --optimize-autoloader --ignore-platform-req=ext-intl
+
+Зберіть фронтенд (Node.js):
+npm ci --ignore-scripts
+npm run build
+
+Опублікуйте активи Filament (якщо використовується):
+php artisan vendor:publish --tag=filament-assets --force --no-interaction
+
+
+
+Крок 2. Пакування у два архівних файли
+Щоб не завантажувати тисячі файлів по одному, запакуємо все у два чистих архіви.
+
+Створення app.zip (основний код Laravel, без dev-залежностей та сміття):
+composer install --prefer-dist --no-dev --no-progress --optimize-autoloader --ignore-platform-req=ext-intl
+rm -f app.zip
+zip -r -q app.zip . \
+  -x '.git/*' '.github/*' 'node_modules/*' 'tests/*' \
+  '.env' '.env.*' 'database/database.sqlite' \
+  'storage/app/public/*' 'storage/logs/*' 'storage/framework/cache/*' \
+  'storage/framework/sessions/*' 'storage/framework/views/*' \
+  'public/hot' 'deploy/*' 'web-deploy-staging/*' 'deploy-upload/*' '*.zip'
+
+Створення docroot.zip (публічна частина сайту):
+rm -rf web-deploy-staging docroot.zip
+mkdir -p web-deploy-staging
+
+# Коригуємо шлях до index.php, оскільки app лежить вище public_html
+sed "s#__DIR__.'/../#__DIR__.'/../private/#g" public/index.php > web-deploy-staging/index.php
+
+cp public/.htaccess web-deploy-staging/.htaccess 2>/dev/null || true
+cp public/favicon.ico web-deploy-staging/favicon.ico 2>/dev/null || true
+cp public/robots.txt web-deploy-staging/robots.txt 2>/dev/null || true
+cp -r public/build web-deploy-staging/build
+
+for d in images icons models fonts css js; do
+  [ -d "public/$d" ] && cp -r "public/$d" "web-deploy-staging/$d" || true
+done
+
+rm -f web-deploy-staging/hot
+(cd web-deploy-staging && zip -r -q ../docroot.zip .)
+
+
+
+Крок 3. Завантаження через FTP
+Підключіться до вашого FTP-сервера за допомогою будь-якого FTP-клієнта.
+Завантажте створені архіви app.zip та docroot.zip у спеціальну тимчасову директорію на сервері (наприклад, deploy-pending/).
+
+
+
+Крок 4. Запуск деплою на сервері (БЕЗ SSH)
+
+Перевірка доступності (Ping без запуску деплою)
+Щоб перевірити, чи бачить скрипт ваш .env і чи проходить авторизація, не чіпаючи файли та базу даних, додайте ?ping=1:
+
+curl -i -X POST "site/hook-39a6c9ae.php?ping=1" \
+  -H "Authorization: Bearer token"
+
+2. Запуск повного деплою (розпакування ZIP + очищення кешу + міграції)
+Щоб перевірити, чи бачить скрипт ваш .env і чи проходить авторизація, не чіпаючи файли та базу даних, додайте ?ping=1:
+
+curl -X POST "site/hook-39a6c9ae.php" \
+  -H "Authorization: Bearer token" \
+  -H "Accept: application/json"
+
+
+
+3. Після deploy в гілці deploy видалити створені файли
+git clean -nd
+
+git clean -fd
+
+Змінити гілку на main
+git switch main
+
+Виділити гілку deploy
+git branch -d deploy
