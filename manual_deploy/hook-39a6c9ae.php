@@ -6,243 +6,357 @@ header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store, no-cache, must-revalidate');
 header('Content-Type: application/json; charset=utf-8');
 
-// 1. Дозволяємо лише POST-запити
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     denyAccess();
 }
 
-// 2. Визначаємо шляхи проєкту
 $docroot = __DIR__;
-$appRoot = realpath($docroot . '/../private') ?: ($docroot . '/../private');
-$artisan = $appRoot . '/artisan';
+$appRoot = resolveAppRoot($docroot);
 
-if (! is_file($artisan)) {
-    $appRoot = realpath($docroot . '/..') ?: ($docroot . '/..');
-    $artisan = $appRoot . '/artisan';
-}
-
-if (! is_file($artisan)) {
-    error_log("Deploy error: artisan not found in {$artisan}");
+if (! is_file($appRoot . '/artisan')) {
+    error_log("Deploy error: artisan not found in {$appRoot}");
     denyAccess();
 }
 
-// 3. Отримуємо токен із системного оточення АБО напряму з .env файлу Laravel
-$rawExpected = $_SERVER['DEPLOY_HOOK_TOKEN']
-    ?? $_ENV['DEPLOY_HOOK_TOKEN']
-    ?? getenv('DEPLOY_HOOK_TOKEN')
-    ?: readEnvValue($appRoot . '/.env', 'DEPLOY_HOOK_TOKEN');
-
-$expectedToken = is_string($rawExpected) ? trim($rawExpected) : '';
-
-// Перевірка надійності токена (мінімум 32 символи, не плейсхолдер)
-if (
-    strlen($expectedToken) < 32
-    || str_contains($expectedToken, 'CHANGE-ME')
-    || str_contains($expectedToken, 'DEPLOY_TOKEN')
-) {
-    error_log('Deploy hook misconfiguration: DEPLOY_HOOK_TOKEN is missing or too weak in .env.');
+$expectedToken = resolveDeployToken($appRoot . '/.env');
+if (! isStrongToken($expectedToken)) {
+    error_log('Deploy hook misconfiguration: DEPLOY_HOOK_TOKEN is missing or too weak.');
     denyAccess();
 }
 
-// 4. Перевірка Bearer-токена (тільки із заголовка Authorization)
 $providedToken = extractBearerToken();
 if ($providedToken === '' || ! hash_equals($expectedToken, $providedToken)) {
     denyAccess();
 }
 
-// 5. Ping-режим (?ping=1) для перевірки доступності без запуску деплою
 if (($_GET['ping'] ?? '') === '1') {
     http_response_code(204);
     exit;
 }
 
-// 6. Захист від паралельного запуску (Race Condition)
-$lockFile = sys_get_temp_dir() . '/laravel_deploy_' . md5($appRoot) . '.lock';
-$lockFp = fopen($lockFile, 'c');
-if ($lockFp === false || ! flock($lockFp, LOCK_EX | LOCK_NB)) {
+$lockHandle = acquireDeployLock($appRoot);
+if ($lockHandle === null) {
     failResponse('Another deployment is currently in progress.', 409);
 }
 
-register_shutdown_function(static function () use ($lockFp): void {
-    if (is_resource($lockFp)) {
-        flock($lockFp, LOCK_UN);
-        fclose($lockFp);
-    }
+register_shutdown_function(static function () use ($lockHandle): void {
+    @flock($lockHandle, LOCK_UN);
+    @fclose($lockHandle);
 });
 
 @set_time_limit(0);
 ignore_user_abort(true);
 
-// 7. Безпечне розпакування ZIP-архівів
-$unpackResults = [];
-$pendingDir = $appRoot . '/deploy-pending';
+$unpackResults = unpackPendingArchives($appRoot, $docroot);
+$opcacheReset = function_exists('opcache_reset') ? @opcache_reset() : false;
 
-foreach (['app' => $appRoot, 'docroot' => $docroot] as $name => $target) {
-    $zipPath = $pendingDir . '/' . $name . '.zip';
-    if (! is_file($zipPath)) {
-        continue;
+[$results, $failed] = runLaravelDeploySteps($appRoot);
+$results['storage_link'] = ensureStorageLink($docroot, $appRoot);
+
+http_response_code($failed ? 500 : 200);
+echo json_encode([
+    'ok'            => ! $failed,
+    'php'           => PHP_VERSION,
+    'opcache_reset' => $opcacheReset,
+    'unpacked'      => $unpackResults,
+    'results'       => $results,
+], JSON_THROW_ON_ERROR);
+
+// --- Ініціалізація та безпека ---
+
+function resolveAppRoot(string $docroot): string
+{
+    foreach ([$docroot . '/../private', $docroot . '/..'] as $candidate) {
+        $resolved = realpath($candidate) ?: $candidate;
+        if (is_file($resolved . '/artisan')) {
+            return $resolved;
+        }
     }
-    if (! class_exists('ZipArchive')) {
-        failResponse('ZipArchive extension is not available.');
+
+    return realpath($docroot . '/../private') ?: ($docroot . '/../private');
+}
+
+function resolveDeployToken(string $envPath): string
+{
+    $raw = $_SERVER['DEPLOY_HOOK_TOKEN']
+        ?? $_ENV['DEPLOY_HOOK_TOKEN']
+        ?? getenv('DEPLOY_HOOK_TOKEN')
+        ?: readEnvValue($envPath, 'DEPLOY_HOOK_TOKEN');
+
+    return is_string($raw) ? trim($raw) : '';
+}
+
+function isStrongToken(string $token): bool
+{
+    if (strlen($token) < 32) {
+        return false;
     }
 
-    $zip = new ZipArchive();
-    if ($zip->open($zipPath) !== true) {
-        failResponse("Cannot open {$name}.zip.");
+    foreach (['CHANGE-ME', 'DEPLOY_TOKEN'] as $forbidden) {
+        if (str_contains($token, $forbidden)) {
+            return false;
+        }
     }
 
-    $skipPrefixes = ['storage/app/public/'];
-    $entries = [];
+    return true;
+}
 
-    for ($i = 0; $i < $zip->numFiles; $i++) {
-        $entry = (string) $zip->getNameIndex($i);
-        $normalized = str_replace('\\', '/', $entry);
+function extractBearerToken(): string
+{
+    $header = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
 
-        // Захист від Path Traversal (Zip Slip)
-        if ($normalized === '' || $normalized[0] === '/' || str_contains($normalized, '../') || $normalized === '..') {
-            $zip->close();
-            error_log("Unsafe path in {$name}.zip: {$entry}");
-            failResponse("Security violation in {$name}.zip.");
+    if (is_string($header) && preg_match('/^Bearer\s+(\S+)$/i', trim($header), $matches)) {
+        return $matches[1];
+    }
+
+    return '';
+}
+
+function acquireDeployLock(string $appRoot)
+{
+    $lockPath = sys_get_temp_dir() . '/laravel_deploy_' . md5($appRoot) . '.lock';
+    $handle = @fopen($lockPath, 'c');
+
+    if ($handle === false || ! @flock($handle, LOCK_EX | LOCK_NB)) {
+        if (is_resource($handle)) {
+            @fclose($handle);
         }
 
-        // Захист від Symlink-атак
-        $opsys = 0;
-        $attr = 0;
-        if ($zip->getExternalAttributesIndex($i, $opsys, $attr) && $opsys === ZipArchive::OPSYS_UNIX) {
-            $mode = ($attr >> 16) & 0170000;
-            if ($mode === 0120000) {
+        return null;
+    }
+
+    return $handle;
+}
+
+// --- Розпакування архівів ---
+
+function unpackPendingArchives(string $appRoot, string $docroot): array
+{
+    $pendingDir = $appRoot . '/deploy-pending';
+    $targets = ['app' => $appRoot, 'docroot' => $docroot];
+    $skipPrefixes = ['storage/app/public/', '.env', 'deploy-pending/'];
+    $maxEntries = 10000;
+    $maxUncompressedBytes = 512 * 1024 * 1024;
+    $summary = [];
+
+    foreach ($targets as $name => $targetDir) {
+        $zipPath = $pendingDir . '/' . $name . '.zip';
+        if (! is_file($zipPath)) {
+            continue;
+        }
+
+        if (! class_exists('ZipArchive')) {
+            failResponse('ZipArchive extension is not available.');
+        }
+
+        $zip = new ZipArchive();
+        if ($zip->open($zipPath) !== true) {
+            failResponse("Cannot open {$name}.zip.");
+        }
+
+        if ($zip->numFiles > $maxEntries) {
+            $zip->close();
+            failResponse("Too many files in {$name}.zip.");
+        }
+
+        $entries = [];
+        $totalBytes = 0;
+
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $stat = $zip->statIndex($i);
+            if ($stat === false) {
+                $zip->close();
+                failResponse("Cannot inspect entry #{$i} in {$name}.zip.");
+            }
+
+            $entry = (string) $stat['name'];
+            $normalized = str_replace('\\', '/', $entry);
+
+            if (! isSafeZipEntryPath($normalized)) {
+                $zip->close();
+                error_log("Unsafe path in {$name}.zip: {$entry}");
+                failResponse("Security violation in {$name}.zip.");
+            }
+
+            if (isZipSymlink($zip, $i)) {
                 $zip->close();
                 error_log("Symlink detected in {$name}.zip: {$entry}");
                 failResponse("Symlinks are not allowed in {$name}.zip.");
             }
-        }
 
-        $skipped = false;
-        foreach ($skipPrefixes as $prefix) {
-            if (str_starts_with($normalized, $prefix)) {
-                $skipped = true;
-                break;
+            $size = (int) ($stat['size'] ?? 0);
+            if ($size < 0) {
+                $zip->close();
+                failResponse("Invalid entry size in {$name}.zip.");
+            }
+
+            $totalBytes += $size;
+            if ($totalBytes > $maxUncompressedBytes) {
+                $zip->close();
+                failResponse("Archive {$name}.zip exceeds uncompressed size limit.");
+            }
+
+            if (! hasAnyPrefix($normalized, $skipPrefixes)) {
+                $entries[] = $entry;
             }
         }
 
-        if (! $skipped) {
-            $entries[] = $entry;
+        $extracted = $entries === [] ? true : $zip->extractTo($targetDir, $entries);
+        $zip->close();
+
+        if (! $extracted) {
+            error_log("Failed to extract {$name}.zip to {$targetDir}");
+            failResponse("Failed to extract {$name}.zip.");
+        }
+
+        @unlink($zipPath);
+        $summary[$name] = ['files' => count($entries), 'bytes' => $totalBytes];
+    }
+
+    return $summary;
+}
+
+function isSafeZipEntryPath(string $normalized): bool
+{
+    if ($normalized === '' || $normalized[0] === '/' || str_contains($normalized, "\0")) {
+        return false;
+    }
+
+    foreach (explode('/', $normalized) as $segment) {
+        if ($segment === '..') {
+            return false;
         }
     }
 
-    $extracted = $entries === [] ? true : $zip->extractTo($target, $entries);
-    $count = count($entries);
-    $zip->close();
+    return true;
+}
 
-    if (! $extracted) {
-        error_log("Failed to extract {$name}.zip to {$target}");
-        failResponse("Failed to extract {$name}.zip.");
+function isZipSymlink(ZipArchive $zip, int $index): bool
+{
+    $opsys = 0;
+    $attr = 0;
+
+    if (! $zip->getExternalAttributesIndex($index, $opsys, $attr)) {
+        return false;
     }
 
-    @unlink($zipPath);
-    $unpackResults[$name] = ['files' => $count];
+    return $opsys === ZipArchive::OPSYS_UNIX && ((($attr >> 16) & 0170000) === 0120000);
 }
 
-// 8. Ініціалізуємо Laravel ОДИН раз перед виконанням команд
-$autoloadPath = $appRoot . '/vendor/autoload.php';
-$bootstrapPath = $appRoot . '/bootstrap/app.php';
-
-if (! is_file($autoloadPath) || ! is_file($bootstrapPath)) {
-    failResponse('Laravel bootstrap files not found.');
-}
-
-try {
-    require_once $autoloadPath;
-    $app = require $bootstrapPath;
-
-    if (! is_object($app) || ! method_exists($app, 'make')) {
-        failResponse('Invalid Laravel application instance.');
+function hasAnyPrefix(string $value, array $prefixes): bool
+{
+    foreach ($prefixes as $prefix) {
+        if (str_starts_with($value, $prefix)) {
+            return true;
+        }
     }
 
-    /** @var \Illuminate\Contracts\Console\Kernel $kernel */
-    $kernel = $app->make(\Illuminate\Contracts\Console\Kernel::class);
-} catch (\Throwable $e) {
-    error_log('Laravel bootstrap failed: ' . $e->getMessage());
-    failResponse('Bootstrap error: ' . $e->getMessage());
+    return false;
 }
 
-$steps = [
-    'config:clear' => 'config:clear',
-    'route:clear'  => 'route:clear',
-    'view:clear'   => 'view:clear',
-    'migrate'      => 'migrate --force',
-];
+// --- Виконання Laravel-кроків ---
 
-$results = [];
-$failed = false;
+function runLaravelDeploySteps(string $appRoot): array
+{
+    $autoloadPath = $appRoot . '/vendor/autoload.php';
+    $bootstrapPath = $appRoot . '/bootstrap/app.php';
 
-foreach ($steps as $name => $command) {
+    if (! is_file($autoloadPath) || ! is_file($bootstrapPath)) {
+        failResponse('Laravel bootstrap files not found.');
+    }
+
+    $steps = [
+        'config:clear'   => 'config:clear',
+        'route:clear'    => 'route:clear',
+        'view:clear'     => 'view:clear',
+        'filament:clear' => 'filament:clear-cached-components',
+        'cache:clear'    => 'cache:clear',
+        'migrate'        => 'migrate --force',
+        'config:cache'   => 'config:cache',
+        'route:cache'    => 'route:cache',
+        'view:cache'     => 'view:cache',
+    ];
+
+    $results = [];
+    $failed = false;
+
     try {
-        $input = new \Symfony\Component\Console\Input\StringInput($command);
-        $output = new \Symfony\Component\Console\Output\BufferedOutput();
+        require_once $autoloadPath;
+        $app = require $bootstrapPath;
 
-        $exitCode = $kernel->handle($input, $output);
-        $content = $output->fetch();
-
-        if (method_exists($kernel, 'terminate')) {
-            $kernel->terminate($input, $exitCode);
+        if (! is_object($app) || ! method_exists($app, 'make')) {
+            failResponse('Invalid Laravel application instance.');
         }
 
-        $results[$name] = [
-            'exit_code' => $exitCode,
-            'output'    => $content,
-        ];
+        /** @var \Illuminate\Contracts\Console\Kernel $kernel */
+        $kernel = $app->make(\Illuminate\Contracts\Console\Kernel::class);
 
-        if ($exitCode !== 0) {
-            $failed = true;
-            break;
+        foreach ($steps as $name => $command) {
+            try {
+                $input = new \Symfony\Component\Console\Input\StringInput($command);
+                $output = new \Symfony\Component\Console\Output\BufferedOutput();
+                $exitCode = $kernel->handle($input, $output);
+
+                if (method_exists($kernel, 'terminate')) {
+                    $kernel->terminate($input, $exitCode);
+                }
+
+                $results[$name] = [
+                    'exit_code' => $exitCode,
+                    'output'    => trim($output->fetch()),
+                ];
+
+                if ($exitCode !== 0) {
+                    $failed = true;
+                    break;
+                }
+            } catch (\Throwable $e) {
+                error_log("Deploy step [{$name}] failed: " . $e->getMessage());
+                $results[$name] = [
+                    'exit_code' => 1,
+                    'output'    => 'Command execution failed.',
+                ];
+                $failed = true;
+                break;
+            }
         }
     } catch (\Throwable $e) {
-        $results[$name] = [
-            'exit_code' => 1,
-            'output'    => 'Exception: ' . $e->getMessage(),
-        ];
-        $failed = true;
-        break;
+        error_log('Laravel bootstrap failed: ' . $e->getMessage());
+        failResponse('Bootstrap error.');
     }
+
+    return [$results, $failed];
 }
 
-// 9. Перевірка або створення симлінку storage
-$storageLink = $docroot . '/storage';
-$storageTarget = $appRoot . '/storage/app/public';
+function ensureStorageLink(string $docroot, string $appRoot): array
+{
+    $linkPath = $docroot . '/storage';
+    $targetPath = $appRoot . '/storage/app/public';
 
-if (! is_link($storageLink) && ! is_file($storageLink)) {
-    if (is_dir($storageLink)) {
-        $results['storage_link'] = ['status' => 'skipped: web/storage is a real directory'];
-    } elseif (@symlink($storageTarget, $storageLink)) {
-        $results['storage_link'] = ['status' => 'created'];
-    } else {
-        $results['storage_link'] = ['status' => 'failed: cannot symlink web/storage'];
+    if (is_link($linkPath)) {
+        return ['status' => file_exists($linkPath) ? 'exists' : 'broken_symlink'];
     }
-} else {
-    $results['storage_link'] = ['status' => 'exists'];
+
+    if (is_dir($linkPath)) {
+        return ['status' => 'skipped: docroot/storage is a real directory'];
+    }
+
+    if (is_file($linkPath)) {
+        return ['status' => 'skipped: docroot/storage is a file'];
+    }
+
+    return ['status' => @symlink($targetPath, $linkPath) ? 'created' : 'failed'];
 }
 
-http_response_code($failed ? 500 : 200);
-echo json_encode([
-    'ok'       => ! $failed,
-    'php'      => PHP_VERSION,
-    'unpacked' => $unpackResults,
-    'results'  => $results,
-], JSON_THROW_ON_ERROR);
+// --- Допоміжні утиліти ---
 
-// --- Допоміжні функції ---
-
-/**
- * Безпечно зчитує конкретний ключ із .env без завантаження всього фреймворку.
- */
 function readEnvValue(string $envPath, string $targetKey): ?string
 {
     if (! is_file($envPath) || ! is_readable($envPath)) {
         return null;
     }
 
-    $lines = file($envPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    $lines = @file($envPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
     if ($lines === false) {
         return null;
     }
@@ -253,7 +367,6 @@ function readEnvValue(string $envPath, string $targetKey): ?string
             continue;
         }
 
-        // Підтримка формату "export KEY=value"
         if (str_starts_with($trimmed, 'export ')) {
             $trimmed = trim(substr($trimmed, 7));
         }
@@ -266,29 +379,15 @@ function readEnvValue(string $envPath, string $targetKey): ?string
         $val = trim($val);
         $len = strlen($val);
 
-        // Знімаємо подвійні або одинарні лапки, якщо значення в них загорнуте
         if ($len >= 2 && (($val[0] === '"' && $val[$len - 1] === '"') || ($val[0] === "'" && $val[$len - 1] === "'"))) {
-            $val = substr($val, 1, -1);
-        } elseif (($commentPos = strpos($val, ' #')) !== false) {
-            // Відрізаємо inline-коментарі для значень без лапок
-            $val = trim(substr($val, 0, $commentPos));
+            return substr($val, 1, -1);
         }
 
-        return $val;
+        $commentPos = strpos($val, ' #');
+        return $commentPos !== false ? trim(substr($val, 0, $commentPos)) : $val;
     }
 
     return null;
-}
-
-function extractBearerToken(): string
-{
-    $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
-
-    if (is_string($authHeader) && preg_match('/^Bearer\s+(\S+)$/i', trim($authHeader), $matches)) {
-        return $matches[1];
-    }
-
-    return '';
 }
 
 function denyAccess(): never

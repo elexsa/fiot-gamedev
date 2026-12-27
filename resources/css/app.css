@@ -120,6 +120,23 @@
     .btn-sm {
         @apply px-4 py-2 text-[10px];
     }
+
+    .cms-size-xs { font-size: 0.75rem; line-height: 1rem; }
+    .cms-size-sm { font-size: 0.875rem; line-height: 1.25rem; }
+    .cms-size-base { font-size: 1rem; line-height: 1.625rem; }
+    .cms-size-lg { font-size: 1.125rem; line-height: 1.75rem; }
+    .cms-size-xl { font-size: 1.25rem; line-height: 1.875rem; }
+    .cms-size-2xl { font-size: 1.5rem; line-height: 2rem; }
+    .cms-size-3xl { font-size: 1.875rem; line-height: 2.25rem; }
+    .cms-size-4xl { font-size: 2.25rem; line-height: 2.5rem; }
+
+    .cms-color-white { color: #F8F9FA; }
+    .cms-color-gray { color: #9E9D9F; }
+    .cms-color-accent { color: #12E631; }
+    .cms-color-violet { color: #8B5CF6; }
+    .cms-color-sky { color: #38BDF8; }
+    .cms-color-amber { color: #FBBF24; }
+    .cms-color-rose { color: #FB7185; }
 }
 
 @layer utilities {

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\DisciplinesController;
+use App\Http\Controllers\DynamicPageController;
 use App\Http\Controllers\NewsController;
 use App\Http\Controllers\PageController;
 use App\Http\Controllers\StaffController;
@@ -15,10 +16,8 @@ Route::get('/about', [StaffController::class, 'about'])->name('about');
 // Info about staff
 Route::get('/staff/{staff}/details', [StaffController::class, 'details'])->name('staff.details');
 
-// Students: syllabuses (analog of syllabuses.ist.kpi.ua Index)
+// Students: syllabuses
 Route::get('/syllabuses', [DisciplinesController::class, 'syllabuses'])->name('syllabuses');
-
-// Students: disciplines diagram (analog of syllabuses.ist.kpi.ua Diagram)
 Route::get('/syllabuses/diagram', [DisciplinesController::class, 'diagram'])->name('syllabuses.diagram');
 
 // Admission page
@@ -27,11 +26,14 @@ Route::get('/admission', [PageController::class, 'admission'])->name('admission'
 // Educational programs page
 Route::get('/programs', [PageController::class, 'programs'])->name('programs');
 
-// News list page
+// News
 Route::get('/news', [NewsController::class, 'index'])->name('news');
-
-// Single news article page
 Route::get('/news/{article:slug}', [NewsController::class, 'show'])->name('news.article');
 
 // Partners page
 Route::get('/partners', [PageController::class, 'partners'])->name('partners');
+
+// Universal hierarchical CMS pages (any depth: /p/section or /p/section/sub/leaf)
+Route::get('/p/{path}', [DynamicPageController::class, 'show'])
+    ->where('path', '.*')
+    ->name('pages.show');
