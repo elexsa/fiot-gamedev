@@ -4,13 +4,58 @@
         FILTER_VALIDATE_BOOLEAN
     );
 
-    $currentPath = '/' . ltrim(request()->path(), '/');
+    $normalizePath = static fn (?string $path): string => '/' . trim((string) $path, '/');
+    $currentPath = $normalizePath(request()->path());
 
-    $cmsNavSections = collect($cmsNavSections ?? [])->filter(
-        fn ($item) => is_array($item)
-            && (bool) ($item['is_published'] ?? true)
-            && (bool) ($item['show_in_nav'] ?? true)
-    );
+    $matchesPath = static function (?string $candidate) use ($currentPath, $normalizePath): bool {
+        $target = $normalizePath($candidate);
+        if ($target === '/') {
+            return false;
+        }
+
+        return $currentPath === $target || str_starts_with($currentPath, $target . '/');
+    };
+
+    $cmsNavItems = collect($cmsNavSections ?? [])
+        ->filter(
+            static fn ($item): bool => is_array($item)
+                && (bool) ($item['is_published'] ?? true)
+                && (bool) ($item['show_in_nav'] ?? true)
+        )
+        ->map(static function (array $item) use ($matchesPath): array {
+            $children = collect($item['children'] ?? [])
+                ->filter(
+                    static fn ($child): bool => is_array($child)
+                        && (bool) ($child['is_published'] ?? true)
+                        && (bool) ($child['show_in_nav'] ?? true)
+                )
+                ->map(static function (array $child) use ($matchesPath): array {
+                    $childPath = (string) ($child['path'] ?? '');
+
+                    return [
+                        'label' => (string) ($child['label'] ?? ''),
+                        'url' => (string) ($child['url'] ?? '#'),
+                        'is_current' => $matchesPath($childPath),
+                    ];
+                })
+                ->values()
+                ->all();
+
+            $itemPath = (string) ($item['path'] ?? '');
+            $hasChildren = $children !== [];
+            $isBranchActive = $hasChildren && collect($children)->contains('is_current', true);
+            $isCurrent = ! $hasChildren && $matchesPath($itemPath);
+
+            return [
+                'label' => (string) ($item['label'] ?? ''),
+                'url' => (string) ($item['url'] ?? '#'),
+                'has_children' => $hasChildren,
+                'is_branch_active' => $isBranchActive,
+                'is_current' => $isCurrent,
+                'children' => $children,
+            ];
+        })
+        ->values();
 @endphp
 
 <div x-data="{ open: false }"
@@ -40,27 +85,12 @@
                     Про кафедру
                 </a>
 
-                @foreach($cmsNavSections as $navItem)
-                    @php
-                        $children = collect($navItem['children'] ?? [])->filter(
-                            fn ($child) => is_array($child)
-                                && (bool) ($child['is_published'] ?? true)
-                                && (bool) ($child['show_in_nav'] ?? true)
-                        );
-                        $itemPath = $navItem['path'] ?? '#';
-                        $itemUrl = $navItem['url'] ?? '#';
-                        $hasChildren = $children->isNotEmpty();
-                        $isBranchActive = $children->contains(
-                            fn ($child) => ($child['path'] ?? '') !== '' && str_starts_with($currentPath, $child['path'])
-                        );
-                        $isCurrent = ! $hasChildren && $itemPath !== '#' && str_starts_with($currentPath, $itemPath);
-                    @endphp
-
-                    @if($hasChildren)
+                @foreach($cmsNavItems as $navItem)
+                    @if($navItem['has_children'])
                         <div class="relative group">
                             <button type="button"
-                                    class="text-[11px] uppercase tracking-widest font-bold {{ $winter ? 'snow-cap' : '' }} {{ $isBranchActive ? 'text-fiot-accent' : 'group-hover:text-white transition' }} flex items-center gap-1 cursor-pointer select-none">
-                                {{ $navItem['label'] ?? '' }}
+                                    class="text-[11px] uppercase tracking-widest font-bold {{ $winter ? 'snow-cap' : '' }} {{ $navItem['is_branch_active'] ? 'text-fiot-accent' : 'group-hover:text-white transition' }} flex items-center gap-1 cursor-pointer select-none">
+                                {{ $navItem['label'] }}
                                 <svg class="w-3 h-3 transition-transform group-hover:rotate-180" viewBox="0 0 24 24" fill="none">
                                     <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                                 </svg>
@@ -68,24 +98,19 @@
 
                             <div class="absolute left-0 top-full pt-3 hidden group-hover:block">
                                 <div class="bg-[#0b0c0f] border border-white/10 rounded-xl py-2 min-w-64 shadow-xl">
-                                    @foreach($children as $child)
-                                        @php
-                                            $childPath = $child['path'] ?? '#';
-                                            $childUrl = $child['url'] ?? '#';
-                                            $isChildCurrent = $childPath !== '#' && str_starts_with($currentPath, $childPath);
-                                        @endphp
-                                        <a href="{{ $childUrl }}"
-                                           class="block px-4 py-2 text-xs uppercase tracking-widest font-bold {{ $isChildCurrent ? 'text-fiot-accent' : 'text-fiot-gray hover:text-white' }} transition">
-                                            {{ $child['label'] ?? '' }}
+                                    @foreach($navItem['children'] as $child)
+                                        <a href="{{ $child['url'] }}"
+                                           class="block px-4 py-2 text-xs uppercase tracking-widest font-bold {{ $child['is_current'] ? 'text-fiot-accent' : 'text-fiot-gray hover:text-white' }} transition">
+                                            {{ $child['label'] }}
                                         </a>
                                     @endforeach
                                 </div>
                             </div>
                         </div>
                     @else
-                        <a href="{{ $itemUrl }}"
-                           class="text-[11px] uppercase tracking-widest font-bold {{ $winter ? 'snow-cap' : '' }} {{ $isCurrent ? 'text-fiot-accent' : 'hover:text-white transition' }}">
-                            {{ $navItem['label'] ?? '' }}
+                        <a href="{{ $navItem['url'] }}"
+                           class="text-[11px] uppercase tracking-widest font-bold {{ $winter ? 'snow-cap' : '' }} {{ $navItem['is_current'] ? 'text-fiot-accent' : 'hover:text-white transition' }}">
+                            {{ $navItem['label'] }}
                         </a>
                     @endif
                 @endforeach
@@ -150,45 +175,30 @@
         <a href="{{ route('home') }}" @click="open = false" class="text-xl uppercase tracking-widest font-bold {{ request()->routeIs('home') ? 'text-fiot-accent' : 'hover:text-white transition' }}">Головна</a>
         <a href="{{ route('about') }}" @click="open = false" class="text-xl uppercase tracking-widest font-bold {{ request()->routeIs('about', 'staff.*') ? 'text-fiot-accent' : 'hover:text-white transition' }}">Про кафедру</a>
 
-        @foreach($cmsNavSections as $navItem)
-            @php
-                $children = collect($navItem['children'] ?? [])->filter(
-                    fn ($child) => is_array($child)
-                        && (bool) ($child['is_published'] ?? true)
-                        && (bool) ($child['show_in_nav'] ?? true)
-                );
-                $itemPath = $navItem['path'] ?? '#';
-                $itemUrl = $navItem['url'] ?? '#';
-                $hasChildren = $children->isNotEmpty();
-                $isBranchActive = $children->contains(
-                    fn ($child) => ($child['path'] ?? '') !== '' && str_starts_with($currentPath, $child['path'])
-                );
-                $isCurrent = ! $hasChildren && $itemPath !== '#' && str_starts_with($currentPath, $itemPath);
-            @endphp
-
-            @if($hasChildren)
-                <div class="w-full max-w-sm text-center" x-data="{ subOpen: {{ $isBranchActive ? 'true' : 'false' }} }">
+        @foreach($cmsNavItems as $navItem)
+            @if($navItem['has_children'])
+                <div class="w-full max-w-sm text-center" x-data="{ subOpen: {{ $navItem['is_branch_active'] ? 'true' : 'false' }} }">
                     <button type="button"
                             @click="subOpen = !subOpen"
-                            class="text-xl uppercase tracking-widest font-bold inline-flex items-center gap-2 {{ $isBranchActive ? 'text-fiot-accent' : 'hover:text-white transition' }} cursor-pointer">
-                        {{ $navItem['label'] ?? '' }}
+                            class="text-xl uppercase tracking-widest font-bold inline-flex items-center gap-2 {{ $navItem['is_branch_active'] ? 'text-fiot-accent' : 'hover:text-white transition' }} cursor-pointer">
+                        {{ $navItem['label'] }}
                         <svg class="w-4 h-4 transition-transform" :class="{ 'rotate-180': subOpen }" viewBox="0 0 24 24" fill="none">
                             <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                         </svg>
                     </button>
                     <div x-show="subOpen" x-collapse class="flex flex-col items-center gap-3 mt-3">
-                        @foreach($children as $child)
-                            <a href="{{ $child['url'] ?? '#' }}" @click="open = false"
-                               class="text-sm uppercase tracking-widest text-fiot-gray hover:text-white transition">
-                                {{ $child['label'] ?? '' }}
+                        @foreach($navItem['children'] as $child)
+                            <a href="{{ $child['url'] }}" @click="open = false"
+                               class="text-sm uppercase tracking-widest {{ $child['is_current'] ? 'text-fiot-accent' : 'text-fiot-gray hover:text-white' }} transition">
+                                {{ $child['label'] }}
                             </a>
                         @endforeach
                     </div>
                 </div>
             @else
-                <a href="{{ $itemUrl }}" @click="open = false"
-                   class="text-xl uppercase tracking-widest font-bold {{ $isCurrent ? 'text-fiot-accent' : 'hover:text-white transition' }}">
-                    {{ $navItem['label'] ?? '' }}
+                <a href="{{ $navItem['url'] }}" @click="open = false"
+                   class="text-xl uppercase tracking-widest font-bold {{ $navItem['is_current'] ? 'text-fiot-accent' : 'hover:text-white transition' }}">
+                    {{ $navItem['label'] }}
                 </a>
             @endif
         @endforeach

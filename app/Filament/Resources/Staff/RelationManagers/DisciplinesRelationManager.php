@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\Staff\RelationManagers;
 
 use App\Models\Discipline;
-use Carbon\Carbon;
 use Filament\Actions\AttachAction;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DetachAction;
@@ -41,7 +40,7 @@ class DisciplinesRelationManager extends RelationManager
             // Отримуємо ID дисциплін, які викладач ВЖЕ викладає
             $excludedIds = $ownerRecord->disciplines()->pluck('disciplines.id')->toArray();
 
-            if (!empty($excludedIds)) {
+            if (! empty($excludedIds)) {
                 $query->whereNotIn('disciplines.id', $excludedIds);
             }
         }
@@ -53,8 +52,8 @@ class DisciplinesRelationManager extends RelationManager
 
         return $query->limit(50)
             ->get()
-            ->mapWithKeys(fn(Discipline $record) => [
-                $record->id => $this->formatDisciplineLabel($record)
+            ->mapWithKeys(fn (Discipline $record) => [
+                $record->id => $this->formatDisciplineLabel($record),
             ])
             ->all();
     }
@@ -62,10 +61,10 @@ class DisciplinesRelationManager extends RelationManager
     protected function formatDisciplineLabel(Discipline $record): string
     {
         return "{$record->name} [ID: {$record->id}, ({$record->start_date->toDateString()}, {$record->end_date->toDateString()})]"
-            . ($record->yearOfStudy ? " ({$record->yearOfStudy->name})" : '')
-            . ($record->semester ? " ({$record->semester->name})" : '')
-            . ($record->modeOfStudy ? " ({$record->modeOfStudy->name})" : '')
-            . ($record->program ? " ({$record->program->name}, {$record->program->start_date->toDateString()} - {$record->program->end_date->toDateString()})" : '');
+            .($record->yearOfStudy ? " ({$record->yearOfStudy->name})" : '')
+            .($record->semester ? " ({$record->semester->name})" : '')
+            .($record->modeOfStudy ? " ({$record->modeOfStudy->name})" : '')
+            .($record->program ? " ({$record->program->name}, {$record->program->start_date->toDateString()} - {$record->program->end_date->toDateString()})" : '');
     }
 
     public function form(Schema $schema): Schema
@@ -157,16 +156,16 @@ class DisciplinesRelationManager extends RelationManager
                     ->label('Прикріпити дисципліну')
                     ->recordTitleAttribute('name')
                     ->preloadRecordSelect()
-                    ->form(fn(AttachAction $action): array => [
+                    ->form(fn (AttachAction $action): array => [
                         $action->getRecordSelect()
                             ->label('Дисципліна')
                             ->placeholder('Оберіть дисципліну зі списку...')
 
                             // 1. Динамічний пошук з виключенням вже прикріплених викладачу дисциплін
-                            ->getSearchResultsUsing(fn(string $search) => $this->getAvailableDisciplinesForAttach($search, $action))
+                            ->getSearchResultsUsing(fn (string $search) => $this->getAvailableDisciplinesForAttach($search, $action))
 
                             // 2. Початковий список опцій
-                            ->options(fn() => $this->getAvailableDisciplinesForAttach(null, $action))
+                            ->options(fn () => $this->getAvailableDisciplinesForAttach(null, $action))
 
                             // 3. Коректне відображення вже обраного значення за ID
                             ->getOptionLabelUsing(function ($value): ?string {

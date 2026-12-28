@@ -26,7 +26,7 @@ class DisciplinesController extends Controller
         $filters = [
             'q' => trim((string) $request->query('q', '')),
             'staff_id' => $request->query('staff_id'),
-            //'discipline_name' => trim((string) $request->query('discipline_name', '')),
+            // 'discipline_name' => trim((string) $request->query('discipline_name', '')),
             'program_id' => $request->query('program_id'),
             'year_of_study_id' => $request->query('year_of_study_id'),
             'semester_id' => $request->query('semester_id'),
@@ -44,7 +44,7 @@ class DisciplinesController extends Controller
                 'yearOfStudy:id,name',
                 'semester:id,name',
                 'modeOfStudy:id,name',
-                'staff:id,first_name,last_name,patronymic,avatar'
+                'staff:id,first_name,last_name,patronymic,avatar',
             ])
             ->filter($filters)
             ->orderBy('start_date', 'desc')
@@ -88,7 +88,7 @@ class DisciplinesController extends Controller
 
         $disciplines = Discipline::published()
             ->where('program_id', $programId)
-            ->where('mode_of_study_id', 1) //Денна форма навчання
+            ->where('mode_of_study_id', 1) // Денна форма навчання
             ->with(['program', 'yearOfStudy', 'semester', 'modeOfStudy', 'staff', 'prerequisites:id', 'successors:id'])
             ->join('years_of_study', 'disciplines.year_of_study_id', '=', 'years_of_study.id')
             ->join('semesters', 'disciplines.semester_id', '=', 'semesters.id')
@@ -99,7 +99,7 @@ class DisciplinesController extends Controller
             ->select('disciplines.*')
             ->get();
 
-        $coursesData = $disciplines->map(fn($discipline) => [
+        $coursesData = $disciplines->map(fn ($discipline) => [
             'id' => $discipline->id,
             'name' => $discipline->name,
             'year' => $discipline->yearOfStudy?->name ?? '—',

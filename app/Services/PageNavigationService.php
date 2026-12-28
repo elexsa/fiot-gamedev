@@ -8,50 +8,51 @@ use Illuminate\Support\Facades\Cache;
 
 class PageNavigationService
 {
-    public const CACHE_KEY = 'cms_navigation_tree_array_v2';
+    public const CACHE_KEY = 'cms_navigation_tree_array';
 
     /**
      * @return Collection<int, array<string, mixed>>
      */
     public function getTree(): Collection
     {
-        $key = (string) config('cms.cache.navigation_key', self::CACHE_KEY);
+        $key = $this->cacheKey();
         $ttl = now()->addMinutes(max(1, (int) config('cms.cache.navigation_ttl_minutes', 30)));
 
         $raw = Cache::get($key);
-
         if (is_array($raw) && $this->isValidTreeArray($raw)) {
             return collect($raw);
         }
 
-        Cache::forget($key);
+        $built = $this->buildTree();
 
-        $built = Cache::remember($key, $ttl, fn (): array => $this->buildTree());
+        if ($this->isValidTreeArray($built)) {
+            Cache::put($key, $built, $ttl);
 
-        if (! is_array($built) || ! $this->isValidTreeArray($built)) {
-            Cache::forget($key);
-
-            return collect();
+            return collect($built);
         }
 
-        return collect($built);
+        Cache::forget($key);
+
+        return collect();
     }
 
     public static function flushCache(): void
     {
-        $keys = array_unique([
+        $keys = array_values(array_unique(array_filter([
             self::CACHE_KEY,
             (string) config('cms.cache.navigation_key', self::CACHE_KEY),
-            'cms_navigation_tree_array_v1',
-            'cms_navigation_tree_v1',
-            'cms_navigation_tree_v2',
-        ]);
+        ])));
 
         foreach ($keys as $key) {
-            if ($key !== '') {
-                Cache::forget($key);
-            }
+            Cache::forget($key);
         }
+    }
+
+    private function cacheKey(): string
+    {
+        $configured = (string) config('cms.cache.navigation_key', self::CACHE_KEY);
+
+        return $configured !== '' ? $configured : self::CACHE_KEY;
     }
 
     /**
@@ -59,36 +60,36 @@ class PageNavigationService
      */
     private function buildTree(): array
     {
-        $roots = PageSection::query()
+        $sections = PageSection::query()
             ->select(['id', 'parent_id', 'key', 'slug', 'title', 'nav_label', 'is_published', 'show_in_nav', 'sort_order'])
-            ->whereNull('parent_id')
             ->where('is_published', true)
-            ->where('show_in_nav', true)
-            ->with([
-                'publishedChildren' => fn ($q) => $q
-                    ->select(['id', 'parent_id', 'key', 'slug', 'title', 'nav_label', 'is_published', 'show_in_nav', 'sort_order'])
-                    ->where('show_in_nav', true),
-            ])
             ->orderBy('sort_order')
             ->orderBy('title')
             ->get();
 
-        $rootsById = $roots->keyBy('id');
+        $byId = $sections->keyBy('id');
+        $childrenByParent = $sections
+            ->whereNotNull('parent_id')
+            ->groupBy(static fn (PageSection $item): int => (int) $item->parent_id);
 
-        return $roots->map(function (PageSection $root) use ($rootsById): array {
-            $rootPath = $this->buildPath($root, $rootsById);
+        $roots = $sections->filter(
+            static fn (PageSection $item): bool => $item->parent_id === null && (bool) $item->show_in_nav
+        );
 
-            $children = ($root->publishedChildren ?? collect())
-                ->filter(fn (PageSection $child): bool => (bool) $child->show_in_nav)
+        return $roots->map(function (PageSection $root) use ($byId, $childrenByParent): array {
+            $rootPath = $this->buildPath($root, $byId);
+
+            $children = ($childrenByParent->get((int) $root->id) ?? collect())
+                ->filter(static fn (PageSection $child): bool => (bool) $child->show_in_nav)
                 ->map(function (PageSection $child) use ($rootPath): array {
                     $childSegment = trim((string) ($child->slug ?: $child->key), '/');
-                    $childPath = trim($rootPath . '/' . $childSegment, '/');
+                    $childPath = trim($rootPath.'/'.$childSegment, '/');
 
                     return [
                         'id' => (int) $child->id,
                         'label' => (string) ($child->nav_label ?: $child->title),
                         'slug' => (string) $child->slug,
-                        'path' => '/p/' . $childPath,
+                        'path' => $childPath,
                         'url' => $childPath !== '' ? route('pages.show', ['path' => $childPath]) : '#',
                         'is_published' => (bool) $child->is_published,
                         'show_in_nav' => (bool) $child->show_in_nav,
@@ -101,7 +102,7 @@ class PageNavigationService
                 'id' => (int) $root->id,
                 'label' => (string) ($root->nav_label ?: $root->title),
                 'slug' => (string) $root->slug,
-                'path' => '/p/' . $rootPath,
+                'path' => $rootPath,
                 'url' => $rootPath !== '' ? route('pages.show', ['path' => $rootPath]) : '#',
                 'is_published' => (bool) $root->is_published,
                 'show_in_nav' => (bool) $root->show_in_nav,
@@ -131,8 +132,7 @@ class PageNavigationService
                 break;
             }
 
-            $current = $knownSections->get($current->parent_id)
-                ?? ($current->relationLoaded('parent') ? $current->parent : $current->parent()->first());
+            $current = $knownSections->get($current->parent_id);
         }
 
         return implode('/', $segments);

@@ -9,7 +9,6 @@ final class CmsBlockNormalizer
     private const ALLOWED_ALIGN = ['left', 'center', 'right'];
 
     /**
-     * @param  mixed  $blocks
      * @return array<int, array<string, mixed>>
      */
     public static function normalizeBlocks(mixed $blocks): array
@@ -66,7 +65,7 @@ final class CmsBlockNormalizer
             $colArr = is_array($col) ? $col : [];
             $align = (string) ($colArr['align'] ?? 'left');
             $columns[] = [
-                'label' => mb_substr(trim((string) ($colArr['label'] ?? ('Стовпчик ' . ($index + 1)))), 0, 200),
+                'label' => mb_substr(trim((string) ($colArr['label'] ?? ('Стовпчик '.($index + 1)))), 0, 200),
                 'align' => in_array($align, self::ALLOWED_ALIGN, true) ? $align : 'left',
             ];
         }

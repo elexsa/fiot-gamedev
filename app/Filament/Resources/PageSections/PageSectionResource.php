@@ -21,10 +21,15 @@ class PageSectionResource extends Resource
     protected static ?string $model = PageSection::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentText;
+
     protected static ?string $navigationLabel = 'Сторінки та розділи';
+
     protected static ?string $modelLabel = 'Розділ';
+
     protected static ?string $pluralModelLabel = 'Сторінки та розділи';
+
     protected static UnitEnum|string|null $navigationGroup = 'Контент';
+
     protected static ?string $recordTitleAttribute = 'title';
 
     public static function form(Schema $schema): Schema

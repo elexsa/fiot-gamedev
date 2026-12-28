@@ -74,12 +74,14 @@ class Discipline extends Model
     public function scopeFilter(Builder $query, array $filters): Builder
     {
         // Пошук по кожному слову (назва дисципліни або ПІБ викладача)
-        if (!empty($filters['q'])) {
+        if (! empty($filters['q'])) {
             $searchTerms = explode(' ', $filters['q']);
             $query->where(function ($q) use ($searchTerms) {
                 foreach ($searchTerms as $term) {
                     $term = trim($term);
-                    if ($term === '') continue;
+                    if ($term === '') {
+                        continue;
+                    }
 
                     $q->where(function ($subQ) use ($term) {
                         $subQ->where('name', 'like', "%{$term}%")
@@ -95,15 +97,15 @@ class Discipline extends Model
 
         // Точкові фільтри
         return $query
-            ->when($filters['syllabus_id'] ?? null, fn($q, $id) => $q->where('id', $id))
-            ->when($filters['program_id'] ?? null, fn($q, $id) => $q->where('program_id', $id))
-            ->when($filters['year_of_study_id'] ?? null, fn($q, $id) => $q->where('year_of_study_id', $id))
-            ->when($filters['semester_id'] ?? null, fn($q, $id) => $q->where('semester_id', $id))
-            ->when($filters['mode_of_study_id'] ?? null, fn($q, $id) => $q->where('mode_of_study_id', $id))
-            ->when($filters['academic_year'] ?? null, fn($q, $year) => $q->where('academic_period', $year))
-            ->when($filters['degree_id'] ?? null, fn($q, $degreeId) => $q->whereHas('program', fn($sub) => $sub->where('degree_id', $degreeId)))
-            ->when($filters['staff_id'] ?? null, fn($q, $staffId) => $q->whereHas('staff', fn($sub) => $sub->where('staff.id', $staffId)));
-        //->when($filters['discipline_name'] ?? null, fn($q, $name) => $q->where('name', 'like', "%{$name}%"));
+            ->when($filters['syllabus_id'] ?? null, fn ($q, $id) => $q->where('id', $id))
+            ->when($filters['program_id'] ?? null, fn ($q, $id) => $q->where('program_id', $id))
+            ->when($filters['year_of_study_id'] ?? null, fn ($q, $id) => $q->where('year_of_study_id', $id))
+            ->when($filters['semester_id'] ?? null, fn ($q, $id) => $q->where('semester_id', $id))
+            ->when($filters['mode_of_study_id'] ?? null, fn ($q, $id) => $q->where('mode_of_study_id', $id))
+            ->when($filters['academic_year'] ?? null, fn ($q, $year) => $q->where('academic_period', $year))
+            ->when($filters['degree_id'] ?? null, fn ($q, $degreeId) => $q->whereHas('program', fn ($sub) => $sub->where('degree_id', $degreeId)))
+            ->when($filters['staff_id'] ?? null, fn ($q, $staffId) => $q->whereHas('staff', fn ($sub) => $sub->where('staff.id', $staffId)));
+        // ->when($filters['discipline_name'] ?? null, fn($q, $name) => $q->where('name', 'like', "%{$name}%"));
     }
 
     /**

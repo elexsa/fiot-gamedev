@@ -9,8 +9,25 @@ use DOMNode;
 final class CmsSanitizer
 {
     private const ALLOWED_TAGS = [
-        'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'blockquote',
-        'ul', 'ol', 'li', 'h2', 'h3', 'h4', 'code', 'pre', 'a', 'span',
+        'p',
+        'br',
+        'strong',
+        'b',
+        'em',
+        'i',
+        'u',
+        's',
+        'blockquote',
+        'ul',
+        'ol',
+        'li',
+        'h2',
+        'h3',
+        'h4',
+        'code',
+        'pre',
+        'a',
+        'span',
     ];
 
     private const ALLOWED_LINK_ATTRS = ['href', 'target', 'rel'];
@@ -36,7 +53,7 @@ final class CmsSanitizer
         $previous = libxml_use_internal_errors(true);
 
         $loaded = $doc->loadHTML(
-            '<div id="cms-root">' . $encoded . '</div>',
+            '<div id="cms-root">'.$encoded.'</div>',
             LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD
         );
 
@@ -88,7 +105,7 @@ final class CmsSanitizer
     public static function sanitizeUrl(?string $url): string
     {
         $trimmed = trim((string) $url);
-        if ($trimmed === '' || str_starts_with($trimmed, '//')) {
+        if ($trimmed === '' || preg_match('/[\x00-\x1F\x7F]/', $trimmed) === 1 || str_starts_with($trimmed, '//')) {
             return '#';
         }
 
@@ -96,13 +113,18 @@ final class CmsSanitizer
             return $trimmed;
         }
 
-        $scheme = strtolower((string) parse_url($trimmed, PHP_URL_SCHEME));
+        $parts = parse_url($trimmed);
+        if ($parts === false || empty($parts['scheme'])) {
+            return '#';
+        }
+
+        $scheme = strtolower((string) $parts['scheme']);
         $allowed = array_map(
             'strtolower',
             (array) config('cms.allowed_link_schemes', ['http', 'https'])
         );
 
-        return ($scheme !== '' && in_array($scheme, $allowed, true)) ? $trimmed : '#';
+        return in_array($scheme, $allowed, true) ? $trimmed : '#';
     }
 
     private static function sanitizeNode(DOMNode $node): void
@@ -124,6 +146,7 @@ final class CmsSanitizer
                     }
                     $node->replaceChild($fragment, $child);
                 }
+
                 continue;
             }
 
@@ -139,6 +162,7 @@ final class CmsSanitizer
                         $child->setAttribute('href', $safeHref);
                         $child->setAttribute('rel', 'noopener noreferrer nofollow');
                     }
+
                     continue;
                 }
 
@@ -149,6 +173,7 @@ final class CmsSanitizer
                     } else {
                         $child->removeAttribute($attr->name);
                     }
+
                     continue;
                 }
 

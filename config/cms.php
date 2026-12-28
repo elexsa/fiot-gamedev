@@ -2,7 +2,7 @@
 
 return [
     'cache' => [
-        'navigation_key' => 'cms_navigation_tree_array_v2',
+        'navigation_key' => 'cms_navigation_tree_array',
         'navigation_ttl_minutes' => 30,
     ],
 

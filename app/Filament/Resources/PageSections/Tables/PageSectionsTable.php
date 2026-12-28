@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\PageSections\Tables;
 
 use App\Models\PageSection;
+use App\Services\PageNavigationService;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
@@ -16,7 +17,6 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Str;
 
 class PageSectionsTable
 {
@@ -24,7 +24,8 @@ class PageSectionsTable
     {
         return $table
             ->columns([
-                TextColumn::make('title')->label('Назва')->searchable()->sortable(),
+                TextColumn::make('title')->label('Заголовок')->searchable()->sortable(),
+                TextColumn::make('nav_label')->label('Назва у меню')->searchable()->sortable(),
                 TextColumn::make('parent.title')->label('Батьківський розділ')->placeholder('Корінь')->badge()->sortable(),
                 TextColumn::make('slug')->label('Слаг')->toggleable(),
                 TextColumn::make('children_count')->label('Підрозділів')->counts('children')->badge(),
@@ -41,14 +42,14 @@ class PageSectionsTable
             ->recordActions([
                 EditAction::make(),
                 Action::make('togglePublish')
-                    ->label(fn (PageSection $record): string => $record->is_published ? 'Приховати' : 'Опублікувати')
-                    ->action(fn (PageSection $record) => $record->update(['is_published' => ! $record->is_published])),
+                    ->label(static fn (PageSection $record): string => $record->is_published ? 'Приховати' : 'Опублікувати')
+                    ->action(static fn (PageSection $record) => $record->update(['is_published' => ! $record->is_published])),
                 ReplicateAction::make()
-                    ->mutateRecordDataUsing(function (array $data): array {
-                        $suffix = Str::lower(Str::random(4));
-                        $data['key'] = ($data['key'] ?? 'section') . '-' . $suffix;
-                        $data['slug'] = ($data['slug'] ?? 'section') . '-' . $suffix;
-                        $data['title'] = ($data['title'] ?? 'Розділ') . ' (копія)';
+                    ->mutateRecordDataUsing(static function (array $data): array {
+                        $baseTitle = (string) ($data['title'] ?? 'Розділ');
+                        $data['key'] = PageSection::generateUniqueKey((string) ($data['key'] ?? $baseTitle));
+                        $data['slug'] = PageSection::generateUniqueSlug((string) ($data['slug'] ?? $baseTitle));
+                        $data['title'] = $baseTitle.' (копія)';
                         $data['is_published'] = false;
 
                         return $data;
@@ -59,11 +60,18 @@ class PageSectionsTable
                 BulkActionGroup::make([
                     BulkAction::make('publishSelected')
                         ->label('Опублікувати вибрані')
-                        ->action(fn (Collection $records) => $records->each->update(['is_published' => true])),
+                        ->action(static function (Collection $records): void {
+                            PageSection::query()->whereKey($records->modelKeys())->update(['is_published' => true]);
+                            PageNavigationService::flushCache();
+                        }),
                     BulkAction::make('unpublishSelected')
                         ->label('Приховати вибрані')
-                        ->action(fn (Collection $records) => $records->each->update(['is_published' => false])),
-                    DeleteBulkAction::make(),
+                        ->action(static function (Collection $records): void {
+                            PageSection::query()->whereKey($records->modelKeys())->update(['is_published' => false]);
+                            PageNavigationService::flushCache();
+                        }),
+                    DeleteBulkAction::make()
+                        ->after(static fn () => PageNavigationService::flushCache()),
                 ]),
             ]);
     }

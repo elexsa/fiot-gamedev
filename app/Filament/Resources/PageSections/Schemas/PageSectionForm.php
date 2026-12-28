@@ -18,7 +18,6 @@ use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
-use Illuminate\Support\Str;
 
 class PageSectionForm
 {
@@ -77,27 +76,29 @@ class PageSectionForm
                             ->maxLength(255)
                             ->live(onBlur: true)
                             ->afterStateUpdated(static function (?string $state, Set $set, ?PageSection $record): void {
-                                if ($record === null && filled($state) && blank($set)) {
-                                    // no-op
+                                if ($record !== null || blank($state)) {
+                                    return;
                                 }
-                                if ($record === null && filled($state)) {
-                                    $set('slug', Str::slug($state));
-                                }
-                            }),
 
-                        TextInput::make('nav_label')
-                            ->label('Назва у меню')
-                            ->maxLength(120),
+                                $set('slug', PageSection::generateUniqueSlug($state));
+                                $set('key', PageSection::generateUniqueKey($state));
+                            }),
 
                         TextInput::make('slug')
                             ->label('URL-слаг')
                             ->required()
-                            ->maxLength(255),
+                            ->maxLength(255)
+                            ->unique(ignoreRecord: true),
 
                         TextInput::make('key')
-                            ->label('Ключ (опційно)')
+                            ->label('Ключ')
+                            ->required()
                             ->maxLength(120)
                             ->unique(ignoreRecord: true),
+
+                        TextInput::make('nav_label')
+                            ->label('Назва у меню')
+                            ->maxLength(120),
 
                         TextInput::make('sort_order')
                             ->label('Порядок')

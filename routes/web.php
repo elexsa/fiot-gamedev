@@ -33,7 +33,7 @@ Route::get('/news/{article:slug}', [NewsController::class, 'show'])->name('news.
 // Partners page
 Route::get('/partners', [PageController::class, 'partners'])->name('partners');
 
-// Universal hierarchical CMS pages (any depth: /p/section or /p/section/sub/leaf)
-Route::get('/p/{path}', [DynamicPageController::class, 'show'])
+// Universal hierarchical CMS pages (any depth: /section or /section/sub/leaf)
+Route::get('/{path}', [DynamicPageController::class, 'show'])
     ->where('path', '.*')
     ->name('pages.show');

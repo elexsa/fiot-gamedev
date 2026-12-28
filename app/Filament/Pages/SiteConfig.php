@@ -180,5 +180,4 @@ class SiteConfig extends Page implements HasForms
             ->success()
             ->send();
     }
-
 }
