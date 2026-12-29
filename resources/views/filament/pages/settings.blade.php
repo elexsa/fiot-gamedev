@@ -1,5 +1,27 @@
 <x-filament-panels::page>
     <div class="space-y-8">
+        {{-- Winter Theme Section --}}
+        <x-filament::section heading="Зимова тема" description="Сніжинки на головному екрані та сніг на елементах navbar і footer">
+            <x-filament::card>
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <label class="inline-flex items-center gap-3 cursor-pointer select-none">
+                        <input
+                            type="checkbox"
+                            wire:model="winterThemeEnabled"
+                            class="fi-checkbox-input rounded border-gray-300 text-primary-600 shadow-sm focus:ring-primary-500 dark:border-gray-600 dark:bg-gray-900"
+                        />
+                        <span class="text-sm font-medium text-gray-950 dark:text-white">
+                            Увімкнути зимову тему на сайті
+                        </span>
+                    </label>
+
+                    <x-filament::button wire:click="saveWinterTheme" color="primary">
+                        Зберегти тему
+                    </x-filament::button>
+                </div>
+            </x-filament::card>
+        </x-filament::section>
+        
         {{-- Contacts Section --}}
         <x-filament::section heading="Контакти" description="Контактна інформація кафедри (відображається у футері)">
             <x-filament::card>

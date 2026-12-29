@@ -21,10 +21,12 @@ class ProgramsTable
                     ->sortable(),
                 TextColumn::make('description')
                     ->label('Опис'),
-                TextColumn::make('slug')
-                    ->label('slug'),
                 IconColumn::make('is_published')
                     ->label('Опубліковано')
+                    ->boolean()
+                    ->sortable(),
+                IconColumn::make('is_external')
+                    ->label('ОП іншої кафедри')
                     ->boolean()
                     ->sortable(),
                 TextColumn::make('created_at')
