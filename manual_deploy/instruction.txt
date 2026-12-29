@@ -1,56 +1,80 @@
+Детальна інструкція ручного оновлення сайту через FTP
+
+1. Створіть гілку для деплою та зробіть її активною (Підготовка проєкту локально (Збірка))
 git checkout -b deploy
+
+2. Встановіть залежності PHP (тільки production):
 composer install --prefer-dist --no-dev --no-progress --optimize-autoloader --ignore-platform-req=ext-intl
+
+3. Зберіть фронтенд (Node.js):
 npm ci --ignore-scripts
 npm run build
+
+4. Опублікуйте активи Filament (якщо використовується):
 php artisan vendor:publish --tag=filament-assets --force --no-interaction
 
-rm -f app.zip app.zip.sha256 docroot.zip docroot.zip.sha256
+5. Пакування у два архівних файли. Щоб не завантажувати тисячі файлів по одному, запакуємо все у два чистих архіви.
+5.1. Створення app.zip (основний код Laravel, без dev-залежностей та сміття):
+
+composer install --prefer-dist --no-dev --no-progress --optimize-autoloader --ignore-platform-req=ext-intl
+rm -f app.zip
 zip -r -q app.zip . \
   -x '.git/*' '.github/*' 'node_modules/*' 'tests/*' \
   '.env' '.env.*' 'database/database.sqlite' \
   'storage/app/public/*' 'storage/logs/*' 'storage/framework/cache/*' \
   'storage/framework/sessions/*' 'storage/framework/views/*' \
   'storage/framework/cms-deploy-tmp/*' \
-  'public/hot' 'deploy/*' 'web-deploy-staging/*' 'deploy-upload/*' '*.zip' '*.sha256'
+  'public/hot' 'deploy/*' 'web-deploy-staging/*' 'deploy-upload/*' '*.zip'
 
-if command -v sha256sum >/dev/null 2>&1; then
-  sha256sum app.zip | awk '{print $1}' > app.zip.sha256
-elif command -v shasum >/dev/null 2>&1; then
-  shasum -a 256 app.zip | awk '{print $1}' > app.zip.sha256
-else
-  openssl dgst -sha256 -r app.zip | awk '{print $1}' > app.zip.sha256
-fi
 
-rm -rf web-deploy-staging
+5.2. Створення docroot.zip (публічна частина сайту):
+
+rm -rf web-deploy-staging docroot.zip
 mkdir -p web-deploy-staging
+
+Коригуємо шлях до index.php, оскільки app лежить вище public_html
 sed "s#__DIR__.'/../#__DIR__.'/../private/#g" public/index.php > web-deploy-staging/index.php
 
-for f in .htaccess favicon.ico robots.txt; do
-  [ -f "public/$f" ] && cp "public/$f" "web-deploy-staging/$f"
-done
-[ -d "public/build" ] && cp -r public/build web-deploy-staging/build
-for d in images icons models fonts css js; do
-  [ -d "public/$d" ] && cp -r "public/$d" "web-deploy-staging/$d"
-done
-rm -f web-deploy-staging/hot
+cp public/.htaccess web-deploy-staging/.htaccess 2>/dev/null || true
+cp public/favicon.ico web-deploy-staging/favicon.ico 2>/dev/null || true
+cp public/robots.txt web-deploy-staging/robots.txt 2>/dev/null || true
+cp -r public/build web-deploy-staging/build
 
+for d in images icons models fonts css js; do
+  [ -d "public/$d" ] && cp -r "public/$d" "web-deploy-staging/$d" || true
+done
+
+rm -f web-deploy-staging/hot
 (cd web-deploy-staging && zip -r -q ../docroot.zip .)
 
-if command -v sha256sum >/dev/null 2>&1; then
-  sha256sum docroot.zip | awk '{print $1}' > docroot.zip.sha256
-elif command -v shasum >/dev/null 2>&1; then
-  shasum -a 256 docroot.zip | awk '{print $1}' > docroot.zip.sha256
-else
-  openssl dgst -sha256 -r docroot.zip | awk '{print $1}' > docroot.zip.sha256
-fi
 
-curl -i -X POST "https://example.com/deploy-hook.php?ping=1" \
+6. Завантаження через FTP
+Підключіться до вашого FTP-сервера за допомогою будь-якого FTP-клієнта (FileZilla, WinSCP тощо).
+Завантажте створені архіви app.zip та docroot.zip у спеціальну тимчасову директорію на сервері 
+(наприклад, deploy-pending/, куди немає прямого доступу з інтернету).
+
+6.1. Перемістіть hook-39a6c9ae.php у папку web для запуску деплою.
+
+7. Запуск деплою на сервері
+Розпаковує app.zip у приватну директорію сайту.
+Розпаковує docroot.zip у публічну папку сайту.
+
+7.1. Перевірка (Ping без запуску деплою)
+curl -i -X POST "https://example.com/hook-39a6c9ae.php?ping=1" \
   -H "Authorization: Bearer <token>"
 
-curl -i -X POST "https://example.com/deploy-hook.php" \
+7.2. Запуск повного деплою (розпакування ZIP + очищення кешу + міграції)
+curl -i -X POST "https://example.com/hook-39a6c9ae.php" \
   -H "Authorization: Bearer <token>" \
   -H "Accept: application/json"
 
-rm -rf app.zip app.zip.sha256 docroot.zip docroot.zip.sha256 web-deploy-staging
+8. Після успішного деплою видаліть hook-39a6c9ae.php з пааки web на FTP
+
+9. Видалення файлів для деплою в гілці
+rm -rf app.zip docroot.zip web-deploy-staging
+
+10. Перейдіть на іншу гілку
 git switch main
+
+11. Виділіть гілку для деплою deploy
 git branch -d deploy

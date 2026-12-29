@@ -7,6 +7,7 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
@@ -67,7 +68,9 @@ class PageSectionForm
                             ->preload()
                             ->placeholder('Кореневий розділ')
                             ->disableOptionWhen(
-                                static fn (string $value, ?PageSection $record): bool => $record !== null && (int) $value === (int) $record->id
+                                static fn (?string $value, ?PageSection $record): bool => $record !== null
+                                    && filled($value)
+                                    && (int) $value === (int) $record->id
                             ),
 
                         TextInput::make('title')
@@ -280,6 +283,9 @@ class PageSectionForm
                                         TextInput::make('caption')
                                             ->label('Заголовок таблиці')
                                             ->maxLength(255),
+
+                                        Hidden::make('columns')->default([]),
+                                        Hidden::make('rows')->default([]),
 
                                         ViewField::make('table_grid')
                                             ->label('Таблиця')
