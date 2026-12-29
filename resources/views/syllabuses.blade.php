@@ -8,295 +8,241 @@
 <x-ui.page>
     <x-ui.page-header title="Силабуси" subtitle="Каталог освітніх дисциплін та силабусів." />
 
-    <!-- Фільтри з Alpine.js для збереження скролу при сабміті -->
-    <form id="filters-form" method="GET" action="{{ route('syllabuses') }}" 
-          x-data="{
-              saveScroll() {
-                  sessionStorage.setItem('scrollPosition', window.scrollY);
-              }
-          }"
-          @submit="saveScroll()"
-          class="bg-fiot-dark/40 border border-white/10 rounded-2xl p-4 sm:p-5 md:p-6 mb-6 shadow-xl backdrop-blur-md">
+    <!-- Стильне спливаюче сповіщення (Toast) -->
+    <div
+        x-data="{ show: false, message: '' }"
+        @toast.window="message = $event.detail.message; show = true; setTimeout(() => show = false, 3000)"
+        x-show="show"
+        x-transition:enter="transition ease-out duration-300"
+        x-transition:enter-start="opacity-0 translate-y-4 scale-95"
+        x-transition:enter-end="opacity-100 translate-y-0 scale-100"
+        x-transition:leave="transition ease-in duration-200"
+        x-transition:leave-start="opacity-100 translate-y-0 scale-100"
+        x-transition:leave-end="opacity-0 translate-y-4 scale-95"
+        class="fixed bottom-6 right-6 z-50 bg-[#0b0c0f]/95 border border-emerald-500/30 text-white px-4 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 backdrop-blur-xl"
+        style="display: none;">
+        <div class="w-7 h-7 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 flex-shrink-0 shadow-inner">
+            <svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+            </svg>
+        </div>
+        <span class="text-xs font-semibold text-gray-200 tracking-wide" x-text="message"></span>
+    </div>
 
-        @if(request()->has('syllabus_id'))
-        <input type="hidden" name="syllabus_id" value="{{ request('syllabus_id') }}">
-        @endif
+    <div x-data="{
+            isLoadingList: false,
+            searchController: null,
 
-        <!-- Пошуковий рядок -->
-        <div class="mb-4">
-            <label class="flex flex-col gap-2 text-sm">
-                <span class="text-fiot-gray uppercase tracking-widest text-[11px] font-bold">Пошук дисципліни або викладача</span>
-                <div class="relative">
-                    <span class="absolute inset-y-0 left-0 flex items-center pl-4 pointer-events-none text-fiot-gray">
-                        <svg class="w-4 h-4 text-fiot-gray" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607z" />
+            init() {
+                window.addEventListener('popstate', () => {
+                    this.syncFormWithUrl(window.location.search);
+                    this.fetchDisciplines(window.location.href, false);
+                });
+            },
+
+            syncFormWithUrl(searchQuery) {
+                const params = new URLSearchParams(searchQuery);
+                const form = document.getElementById('filters-form');
+                if (!form) return;
+
+                form.querySelectorAll('input[type=&quot;text&quot;], input[type=&quot;hidden&quot;], select').forEach(el => {
+                    const name = el.name;
+                    if (name) {
+                        el.value = params.get(name) || '';
+                    }
+                });
+            },
+
+            async fetchDisciplines(customUrl = null, pushState = true) {
+                if (this.searchController) {
+                    this.searchController.abort();
+                }
+                this.searchController = new AbortController();
+
+                this.isLoadingList = true;
+
+                let url = customUrl;
+                if (!url) {
+                    const form = document.getElementById('filters-form');
+                    const formData = new FormData(form);
+                    const params = new URLSearchParams(formData);
+                    
+                    for (const [key, value] of params.entries()) {
+                        if (!value || !value.trim()) {
+                            params.delete(key);
+                        }
+                    }
+
+                    const queryString = params.toString();
+                    url = `{{ route('syllabuses') }}${queryString ? '?' + queryString : ''}`;
+                } else {
+                    const urlObj = new URL(customUrl, window.location.origin);
+                    this.syncFormWithUrl(urlObj.search);
+                }
+
+                try {
+                    const response = await fetch(url, {
+                        signal: this.searchController.signal,
+                        headers: { 
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'X-Partial-Render': 'true'
+                        }
+                    });
+
+                    if (response.ok) {
+                        const html = await response.text();
+                        document.getElementById('syllabuses-results-container').innerHTML = html;
+                        
+                        if (pushState) {
+                            window.history.pushState({ path: url }, '', url);
+                        }
+                    }
+                } catch (error) {
+                    if (error.name !== 'AbortError') {
+                        console.error('Помилка оновлення списку дисциплін:', error);
+                    }
+                } finally {
+                    this.isLoadingList = false;
+                }
+            },
+
+            resetFilters() {
+                const form = document.getElementById('filters-form');
+                form.reset();
+                form.querySelectorAll('input[type=&quot;text&quot;], input[type=&quot;hidden&quot;], select').forEach(el => el.value = '');
+                this.fetchDisciplines('{{ route('syllabuses') }}', true);
+            }
+        }"
+        class="space-y-6">
+
+        <form id="filters-form" method="GET" action="{{ route('syllabuses') }}"
+            @submit.prevent="fetchDisciplines()"
+            class="bg-fiot-dark/40 border border-white/10 rounded-2xl p-4 sm:p-5 md:p-6 shadow-xl backdrop-blur-md">
+
+            <input type="hidden" name="syllabus_id" value="{{ $filters['syllabus_id'] ?? request('syllabus_id') }}">
+
+            <div class="mb-4">
+                <label class="flex flex-col gap-2 text-sm">
+                    <span class="text-fiot-gray uppercase tracking-widest text-[11px] font-bold">Пошук дисципліни або викладача</span>
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 flex items-center pl-4 pointer-events-none text-fiot-gray">
+                            <svg class="w-4 h-4 text-fiot-gray" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607z" />
+                            </svg>
+                        </span>
+                        <input type="text" name="q" value="{{ $filters['q'] ?? '' }}"
+                            placeholder="Введіть назву дисципліни чи ПІБ викладача..."
+                            class="w-full bg-[#0b0c0f] border border-white/10 rounded-xl pl-11 pr-4 py-3 text-white placeholder:text-fiot-gray/40 focus:border-fiot-accent/60 outline-none transition-colors text-sm">
+                    </div>
+                </label>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-5">
+                <label class="flex flex-col gap-2 text-sm">
+                    <span class="text-fiot-gray uppercase tracking-widest text-[11px] font-bold">Освітня програма</span>
+                    <select name="program_id" class="bg-[#0b0c0f] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:border-fiot-accent/60 outline-none transition-colors text-sm cursor-pointer">
+                        <option value="">Всі програми</option>
+                        @foreach ($programs as $program)
+                        @php
+                        $progId = is_object($program) ? ($program->id ?? '') : $program;
+                        $progName = is_object($program) ? ($program->name ?? '') : $program;
+                        $progYear = is_object($program) ? ($program->academic_year ?? '') : '';
+                        @endphp
+                        <option value="{{ $progId }}" @selected((string) ($filters['program_id'] ?? '' )===(string) $progId)>
+                            {{ $progName }} {{ $progYear ? '('.$progYear.')' : '' }}
+                        </option>
+                        @endforeach
+                    </select>
+                </label>
+
+                <label class="flex flex-col gap-2 text-sm">
+                    <span class="text-fiot-gray uppercase tracking-widest text-[11px] font-bold">Курс</span>
+                    <select name="year_of_study_id" class="bg-[#0b0c0f] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:border-fiot-accent/60 outline-none transition-colors text-sm cursor-pointer">
+                        <option value="">Всі курси</option>
+                        @foreach ($yearsOfStudy as $year)
+                        @php
+                        $yId = is_object($year) ? ($year->id ?? '') : $year;
+                        $yName = is_object($year) ? ($year->name ?? '') : $year;
+                        @endphp
+                        <option value="{{ $yId }}" @selected((string) ($filters['year_of_study_id'] ?? '' )===(string) $yId)>{{ $yName }}</option>
+                        @endforeach
+                    </select>
+                </label>
+
+                <label class="flex flex-col gap-2 text-sm">
+                    <span class="text-fiot-gray uppercase tracking-widest text-[11px] font-bold">Семестр</span>
+                    <select name="semester_id" class="bg-[#0b0c0f] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:border-fiot-accent/60 outline-none transition-colors text-sm cursor-pointer">
+                        <option value="">Всі семестри</option>
+                        @foreach ($semesters as $semester)
+                        @php
+                        $sId = is_object($semester) ? ($semester->id ?? '') : $semester;
+                        $sName = is_object($semester) ? ($semester->name ?? '') : $semester;
+                        @endphp
+                        <option value="{{ $sId }}" @selected((string) ($filters['semester_id'] ?? '' )===(string) $sId)>{{ $sName }}</option>
+                        @endforeach
+                    </select>
+                </label>
+
+                <label class="flex flex-col gap-2 text-sm">
+                    <span class="text-fiot-gray uppercase tracking-widest text-[11px] font-bold">Освітній рівень</span>
+                    <select name="degree_id" class="bg-[#0b0c0f] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:border-fiot-accent/60 outline-none transition-colors text-sm cursor-pointer">
+                        <option value="">Всі рівні</option>
+                        @foreach ($degrees as $degree)
+                        @php
+                        $dId = is_object($degree) ? ($degree->id ?? '') : $degree;
+                        $dName = is_object($degree) ? ($degree->name ?? '') : $degree;
+                        @endphp
+                        <option value="{{ $dId }}" @selected((string) ($filters['degree_id'] ?? '' )===(string) $dId)>{{ $dName }}</option>
+                        @endforeach
+                    </select>
+                </label>
+
+                <label class="flex flex-col gap-2 text-sm">
+                    <span class="text-fiot-gray uppercase tracking-widest text-[11px] font-bold">Форма навчання</span>
+                    <select name="mode_of_study_id" class="bg-[#0b0c0f] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:border-fiot-accent/60 outline-none transition-colors text-sm cursor-pointer">
+                        <option value="">Всі форми</option>
+                        @foreach ($studyForms as $form)
+                        @php
+                        $fId = is_object($form) ? ($form->id ?? '') : $form;
+                        $fName = is_object($form) ? ($form->name ?? '') : $form;
+                        @endphp
+                        <option value="{{ $fId }}" @selected((string) ($filters['mode_of_study_id'] ?? '' )===(string) $fId)>{{ $fName }}</option>
+                        @endforeach
+                    </select>
+                </label>
+
+                <label class="flex flex-col gap-2 text-sm">
+                    <span class="text-fiot-gray uppercase tracking-widest text-[11px] font-bold">Навчальний період</span>
+                    <select name="academic_year" class="bg-[#0b0c0f] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:border-fiot-accent/60 outline-none transition-colors text-sm cursor-pointer">
+                        <option value="">Всі періоди</option>
+                        @foreach ($academicYears as $year)
+                        <option value="{{ $year }}" @selected(($filters['academic_year'] ?? '' )===$year)>{{ $year }}</option>
+                        @endforeach
+                    </select>
+                </label>
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-center justify-end gap-3 pt-4 border-t border-white/5">
+                <button type="button" @click="resetFilters()" :disabled="isLoadingList" class="btn btn-outline btn-md w-full sm:w-auto text-center cursor-pointer disabled:opacity-50">Скинути</button>
+                <button type="submit" :disabled="isLoadingList" class="btn btn-primary btn-md w-full sm:w-auto text-center cursor-pointer relative disabled:opacity-75">
+                    <span :class="{ 'opacity-0': isLoadingList }">Застосувати</span>
+                    <span x-show="isLoadingList" class="absolute inset-0 flex items-center justify-center">
+                        <svg class="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                         </svg>
                     </span>
-                    <input type="text" name="q" value="{{ $filters['q'] }}" placeholder="Введіть назву дисципліни чи прізвище викладача..." class="w-full bg-[#0b0c0f] border border-white/10 rounded-xl pl-11 pr-4 py-3 text-white placeholder:text-fiot-gray/40 focus:border-fiot-accent/60 outline-none transition-colors text-sm">
-                </div>
-            </label>
+                </button>
+            </div>
+        </form>
+
+        <div id="syllabuses-results-container" class="relative transition-opacity duration-200" :class="{ 'opacity-50 pointer-events-none': isLoadingList }">
+            @include('partials.syllabuses-table-content', [
+            'filters' => $filters,
+            'disciplines' => $disciplines,
+            'perPageOptions' => $perPageOptions
+            ])
         </div>
-
-        <!-- Сітка параметрів фільтрації -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-5">
-            <label class="flex flex-col gap-2 text-sm">
-                <span class="text-fiot-gray uppercase tracking-widest text-[11px] font-bold">Освітня програма</span>
-                <select name="program_id" class="bg-[#0b0c0f] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:border-fiot-accent/60 outline-none transition-colors text-sm">
-                    <option value="">Всі програми</option>
-                    @foreach ($programs as $program)
-                    <option value="{{ $program->id }}" @selected((string) $filters['program_id']===(string) $program->id)>
-                        {{ $program->name }} {{ $program->academic_year ? '('.$program->academic_year.')' : '' }}
-                    </option>
-                    @endforeach
-                </select>
-            </label>
-
-            <label class="flex flex-col gap-2 text-sm">
-                <span class="text-fiot-gray uppercase tracking-widest text-[11px] font-bold">Курс</span>
-                <select name="year_of_study_id" class="bg-[#0b0c0f] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:border-fiot-accent/60 outline-none transition-colors text-sm">
-                    <option value="">Всі курси</option>
-                    @foreach ($yearsOfStudy as $year)
-                    <option value="{{ $year->id }}" @selected((string) $filters['year_of_study_id']===(string) $year->id)>{{ $year->name }}</option>
-                    @endforeach
-                </select>
-            </label>
-
-            <label class="flex flex-col gap-2 text-sm">
-                <span class="text-fiot-gray uppercase tracking-widest text-[11px] font-bold">Семестр</span>
-                <select name="semester_id" class="bg-[#0b0c0f] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:border-fiot-accent/60 outline-none transition-colors text-sm">
-                    <option value="">Всі семестри</option>
-                    @foreach ($semesters as $semester)
-                    <option value="{{ $semester->id }}" @selected((string) $filters['semester_id']===(string) $semester->id)>{{ $semester->name }}</option>
-                    @endforeach
-                </select>
-            </label>
-
-            <label class="flex flex-col gap-2 text-sm">
-                <span class="text-fiot-gray uppercase tracking-widest text-[11px] font-bold">Освітній рівень</span>
-                <select name="degree_id" class="bg-[#0b0c0f] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:border-fiot-accent/60 outline-none transition-colors text-sm">
-                    <option value="">Всі рівні</option>
-                    @foreach ($degrees as $degree)
-                    <option value="{{ $degree->id }}" @selected((string) $filters['degree_id']===(string) $degree->id)>{{ $degree->name }}</option>
-                    @endforeach
-                </select>
-            </label>
-
-            <label class="flex flex-col gap-2 text-sm">
-                <span class="text-fiot-gray uppercase tracking-widest text-[11px] font-bold">Форма навчання</span>
-                <select name="mode_of_study_id" class="bg-[#0b0c0f] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:border-fiot-accent/60 outline-none transition-colors text-sm">
-                    <option value="">Всі форми</option>
-                    @foreach ($studyForms as $form)
-                    <option value="{{ $form->id }}" @selected((string) $filters['mode_of_study_id']===(string) $form->id)>{{ $form->name }}</option>
-                    @endforeach
-                </select>
-            </label>
-
-            <label class="flex flex-col gap-2 text-sm">
-                <span class="text-fiot-gray uppercase tracking-widest text-[11px] font-bold">Навчальний період</span>
-                <select name="academic_year" class="bg-[#0b0c0f] border border-white/10 rounded-xl px-4 py-2.5 text-white focus:border-fiot-accent/60 outline-none transition-colors text-sm">
-                    <option value="">Всі періоди</option>
-                    @foreach ($academicYears as $year)
-                    <option value="{{ $year }}" @selected($filters['academic_year']===$year)>{{ $year }}</option>
-                    @endforeach
-                </select>
-            </label>
-        </div>
-
-        <!-- Дії форми -->
-        <div class="flex flex-col sm:flex-row items-center justify-end gap-3 pt-4 border-t border-white/5">
-            <a href="{{ route('syllabuses') }}" @click="sessionStorage.setItem('scrollPosition', window.scrollY)" class="btn btn-outline btn-md w-full sm:w-auto text-center">Скинути</a>
-            <button type="submit" class="btn btn-primary btn-md w-full sm:w-auto text-center">Застосувати</button>
-        </div>
-    </form>
-
-    <!-- Інформація про сторінки та вибір кількості елементів -->
-    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-4 px-1">
-        <div class="text-sm text-fiot-gray">
-            @if ($disciplines->total() > 0)
-                Показано з <span class="text-white font-bold">{{ $disciplines->firstItem() }}</span> 
-                по <span class="text-white font-bold">{{ $disciplines->lastItem() }}</span> 
-                із <span class="text-white font-bold">{{ $disciplines->total() }}</span> дисциплін
-            @else
-                Знайдено дисциплін: <span class="text-white font-bold">0</span>
-            @endif
-        </div>
-
-        <div class="flex items-center gap-2 text-sm text-fiot-gray">
-            <span>Відображати на сторінці:</span>
-            <select name="per_page" form="filters-form" 
-                    @change="sessionStorage.setItem('scrollPosition', window.scrollY); $el.form.submit();"
-                    class="bg-[#0b0c0f] border border-white/10 rounded-lg px-3 py-1.5 text-white focus:border-fiot-accent/60 outline-none transition-colors text-xs">
-                @foreach($perPageOptions as $limit)
-                    <option value="{{ $limit }}" @selected($filters['per_page'] == $limit)>{{ $limit }}</option>
-                @endforeach
-            </select>
-        </div>
-    </div>
-
-    <!-- Таблиця -->
-    <div class="overflow-x-auto bg-fiot-dark/40 border border-white/10 rounded-2xl mb-6 shadow-xl">
-        <table class="w-full text-sm min-w-[800px]">
-            <thead>
-                <tr class="text-left text-fiot-gray uppercase tracking-widest text-[11px] border-b border-white/10 bg-white/[0.02]">
-                    <th class="px-5 sm:px-6 py-4 font-bold">Дисципліна / Програма</th>
-                    <th class="px-5 sm:px-6 py-4 font-bold">Параметри навчання</th>
-                    <th class="px-5 sm:px-6 py-4 font-bold">Тривалість</th>
-                    <th class="px-5 sm:px-6 py-4 font-bold">Викладач(-і)</th>
-                    <th class="px-5 sm:px-6 py-4 font-bold text-right">Силабус</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-white/5">
-                @forelse ($disciplines as $disc)
-                <tr class="hover:bg-white/[0.03] transition-colors group">
-                    <td class="px-5 sm:px-6 py-5">
-                        <div class="flex flex-col gap-1.5 items-start">
-                            <div class="text-white font-bold text-base group-hover:text-fiot-accent transition-colors leading-snug">{{ $disc->name }}</div>
-
-                            @if ($disc->program)
-                            <div>
-                                <a href="{{ url('programs?program_id=' . $disc->program->id) }}" class="inline-block bg-white/5 hover:bg-white/10 border border-white/10 hover:border-fiot-accent/40 text-gray-300 hover:text-white px-2.5 py-1 rounded-md text-xs font-medium leading-relaxed max-w-xs sm:max-w-md whitespace-normal transition-colors">
-                                    {{ $disc->program->name }}
-                                </a>
-                            </div>
-                            @endif
-
-                            @if ($disc->is_elective)
-                            <div class="mt-0.5">
-                                <span class="bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2.5 py-0.5 rounded-full text-[10px] uppercase font-semibold tracking-wider inline-block">
-                                    Вибіркова
-                                </span>
-                            </div>
-                            @endif
-                        </div>
-                    </td>
-
-                    <td class="px-5 sm:px-6 py-5">
-                        <div class="flex flex-wrap gap-1.5 items-center max-w-xs">
-                            @if ($disc->yearOfStudy)
-                            <span class="px-2 py-0.5 rounded bg-white/[0.04] border border-white/10 text-xs text-gray-200 font-medium inline-block">{{ $disc->yearOfStudy->name }}</span>
-                            @endif
-                            @if ($disc->semester)
-                            <span class="px-2 py-0.5 rounded bg-white/[0.04] border border-white/10 text-xs text-gray-400 inline-block">{{ $disc->semester->name }}</span>
-                            @endif
-                            @if ($disc->program?->degree)
-                            <span class="px-2 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/20 text-xs text-indigo-300 inline-block">{{ $disc->program->degree->name }}</span>
-                            @endif
-                            @if ($disc->modeOfStudy)
-                            <span class="px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/20 text-xs text-sky-300 inline-block">{{ $disc->modeOfStudy->name }}</span>
-                            @endif
-                        </div>
-                    </td>
-
-                    <td class="px-5 sm:px-6 py-5 whitespace-nowrap">
-                        <div class="text-white font-medium text-xs">
-                            {{ $disc->credits ? $disc->credits . ' ЄКТС' : '—' }}
-                            @if ($disc->hours) <span class="text-fiot-gray">({{ $disc->hours }} год)</span> @endif
-                        </div>
-                        <div class="mt-1.5">
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-md bg-white/[0.03] border border-white/10 font-mono text-[11px] text-gray-300 tracking-widest shadow-inner">
-                                {{ $disc->academic_period ?? '—' }}
-                            </span>
-                        </div>
-                    </td>
-
-                    <td class="px-5 sm:px-6 py-5 text-gray-300 text-xs">
-                        @if ($disc->staff->isNotEmpty())
-                            <div class="flex flex-col gap-2">
-                                @foreach ($disc->staff as $teacher)
-                                    <a href="{{ url('about?staff_id=' . $teacher->id) }}" class="flex items-center gap-2.5 group/teacher w-fit">
-                                        @if ($teacher->avatar)
-                                            <img src="{{ Storage::url($teacher->avatar) }}" alt="{{ trim("{$teacher->last_name} {$teacher->first_name} {$teacher->patronymic}") }}" class="w-7 h-7 rounded-full object-cover border border-white/10 flex-shrink-0 group-hover/teacher:border-fiot-accent transition-colors">
-                                        @else
-                                            <div class="w-7 h-7 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-fiot-gray flex-shrink-0 group-hover/teacher:border-fiot-accent group-hover/teacher:text-white transition-colors">
-                                                <svg class="w-3.5 h-3.5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" />
-                                                </svg>
-                                            </div>
-                                        @endif
-                                        <span class="font-medium text-gray-200 group-hover/teacher:text-fiot-accent transition-colors leading-tight whitespace-normal">
-                                            {{ trim("{$teacher->last_name} {$teacher->first_name} {$teacher->patronymic}") }}
-                                        </span>
-                                    </a>
-                                @endforeach
-                            </div>
-                        @else
-                            <span class="text-fiot-gray/40">—</span>
-                        @endif
-                    </td>
-
-                    <td class="px-5 sm:px-6 py-5 text-right whitespace-nowrap">
-                        @if ($disc->syllabus_url)
-                        <a href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($disc->syllabus_url) }}" target="_blank" class="inline-flex items-center gap-1.5 bg-indigo-500/10 hover:bg-indigo-600 hover:text-white text-indigo-400 px-3.5 py-2 rounded-xl transition-all duration-200 font-medium text-xs shadow-sm">
-                            <span>Силабус</span>
-                            <svg class="w-3 h-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
-                            </svg>
-                        </a>
-                        @else
-                        <span class="text-fiot-gray/40">—</span>
-                        @endif
-                    </td>
-                </tr>
-                @empty
-                <tr>
-                    <td colspan="5" class="px-6 py-16 text-center">
-                        <div class="max-w-md mx-auto space-y-3">
-                            <div class="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mx-auto text-fiot-gray">
-                                <svg class="w-6 h-6 text-fiot-gray" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607z" />
-                                </svg>
-                            </div>
-                            <h3 class="text-white font-bold text-lg">Нічого не знайдено</h3>
-                            <p class="text-sm text-fiot-gray">Спробуйте змінити параметри пошуку або скинути фільтри.</p>
-                            <div class="pt-2">
-                                <a href="{{ route('syllabuses') }}" @click="sessionStorage.setItem('scrollPosition', window.scrollY)" class="btn btn-outline btn-sm">Скинути фільтри</a>
-                            </div>
-                        </div>
-                    </td>
-                </tr>
-                @endforelse
-            </tbody>
-        </table>
-    </div>
-
-    <!-- Блок пагінації по центру (попередня, номери сторінок, наступна) -->
-    <div class="flex justify-center items-center mb-20">
-        {{ $disciplines->links() }}
     </div>
 </x-ui.page>
-
-<script>
-    document.addEventListener("DOMContentLoaded", function() {
-        // Переклад кнопок пагінації
-        document.querySelectorAll('nav a, nav span').forEach(el => {
-            if (el.innerText.trim() === '« Previous') {
-                el.innerText = 'Попередня';
-            }
-            if (el.innerText.trim() === 'Next »') {
-                el.innerText = 'Наступна';
-            }
-        });
-
-        // 1. Відновлення позиції скролу після перезавантаження сторінки
-        const scrollPosition = sessionStorage.getItem('scrollPosition');
-        if (scrollPosition !== null) {
-            window.scrollTo({
-                top: parseInt(scrollPosition),
-                behavior: 'instant'
-            });
-            sessionStorage.removeItem('scrollPosition');
-        }
-
-        // 2. Збереження позиції скролу при кліку на пагінацію
-        const paginationContainer = document.querySelector('nav[role="navigation"]');
-        if (paginationContainer) {
-            paginationContainer.addEventListener('click', function(e) {
-                const link = e.target.closest('a');
-                if (link) {
-                    sessionStorage.setItem('scrollPosition', window.scrollY);
-                }
-            });
-        }
-    });
-</script>
 @endsection

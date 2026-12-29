@@ -5,6 +5,8 @@ import './admission-calculator';
 import Alpine from 'alpinejs';
 import collapse from '@alpinejs/collapse'
 
+import { initWinterTheme } from './winter-theme';
+
 Alpine.plugin(collapse)
 window.Alpine = Alpine;
 
@@ -28,6 +30,8 @@ Alpine.store('game', {
         }
     }
 });
+
+initWinterTheme(Alpine);
 
 // Initialize Alpine
 Alpine.start();
