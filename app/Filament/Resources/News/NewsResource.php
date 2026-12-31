@@ -24,6 +24,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Support\Str;
 use UnitEnum;
+use App\Filament\Forms\Components\RichEditor\Plugins\FileAttachmentPlugin;
 
 class NewsResource extends Resource
 {
@@ -46,7 +47,7 @@ class NewsResource extends Resource
                     ->required()
                     ->maxLength(255)
                     ->live(onBlur: true)
-                    ->afterStateUpdated(fn ($state, callable $set) => $set('slug', Str::slug($state))),
+                    ->afterStateUpdated(fn($state, callable $set) => $set('slug', Str::slug($state))),
                 TextInput::make('slug')
                     ->label('URL (slug)')
                     ->required()
@@ -63,7 +64,20 @@ class NewsResource extends Resource
                     ->label('Текст новини')
                     ->required()
                     ->columnSpanFull()
-                    ->toolbarButtons(['bold', 'italic', 'underline', 'link', 'bulletList', 'orderedList', 'undo', 'redo']),
+                    ->plugins([
+                        FileAttachmentPlugin::make(),
+                    ])
+                    ->toolbarButtons([
+                        'bold',
+                        'italic',
+                        'underline',
+                        'link',
+                        'attachDocument', // Прикріпити файл як посилання
+                        'bulletList',
+                        'orderedList',
+                        'undo',
+                        'redo',
+                    ]),
                 FileUpload::make('cover_image')
                     ->label('Обкладинка')
                     ->image()
