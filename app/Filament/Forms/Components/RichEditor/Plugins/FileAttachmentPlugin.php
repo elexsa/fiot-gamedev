@@ -57,6 +57,7 @@ class FileAttachmentPlugin implements RichContentPlugin
                             ->label('Файл (Excel, PDF, Word)')
                             ->disk('public')
                             ->directory('news-attachments')
+                            ->maxSize(10240) // Обмеження розміру до 10 МБ (захист від DoS)
                             ->acceptedFileTypes([
                                 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // .xlsx
                                 'application/vnd.ms-excel', // .xls
@@ -76,9 +77,10 @@ class FileAttachmentPlugin implements RichContentPlugin
 
                         TextInput::make('link_text')
                             ->label('Текст посилання')
+                            ->maxLength(255) // Обмеження довжини тексту
                             ->helperText('Використовується, якщо в тексті не виділено слово')
                             ->hidden($hasSelection)
-                            ->dehydrated() // Зберігає значення навіть якщо поле приховане після live-оновлення
+                            ->dehydrated()
                             ->required(fn (Get $get): bool => ! $hasSelection && blank($get('link_text'))),
                     ];
                 })
@@ -89,10 +91,14 @@ class FileAttachmentPlugin implements RichContentPlugin
                         return;
                     }
 
+                    // Додатковий захист від Path Traversal (перевіряємо, що файл лежить у потрібній папці)
+                    if (! str_starts_with($filePath, 'news-attachments/')) {
+                        return;
+                    }
+
                     $url = asset('storage/' . ltrim($filePath, '/'));
                     $selection = $arguments['editorSelection'] ?? null;
 
-                    // 1. Якщо текст у редакторі виділено — обертаємо його в посилання
                     if ($this->hasTextSelection($arguments)) {
                         $component->runCommands(
                             [
@@ -111,8 +117,8 @@ class FileAttachmentPlugin implements RichContentPlugin
                         return;
                     }
 
-                    // 2. Якщо виділення немає — вставляємо нове посилання в позицію курсора
-                    $rawText = trim((string) ($data['link_text'] ?: basename($filePath)));
+                    // Видаляємо будь-які HTML-теги з тексту посилання перед екрануванням
+                    $rawText = strip_tags(trim((string) ($data['link_text'] ?: basename($filePath))));
                     $text = e($rawText);
 
                     $extension = pathinfo($filePath, PATHINFO_EXTENSION);
@@ -142,7 +148,6 @@ class FileAttachmentPlugin implements RichContentPlugin
             return false;
         }
 
-        // Перевірка обох можливих форматів виділення TipTap / ProseMirror
         if (isset($selection['from'], $selection['to'])) {
             return $selection['from'] !== $selection['to'];
         }
